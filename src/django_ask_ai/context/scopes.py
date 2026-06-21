@@ -1,0 +1,196 @@
+"""Scope resolution and enforcement.
+
+A scope decides, in code (never in the prompt):
+- which models are visible (schema filtering happens before the LLM sees them)
+- which fields are excluded on top of ask_exclude/PII heuristics
+- data mode: full values vs aggregates only
+- an optional row filter wrapped around every queryset before execution
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from django.db.models import Q, QuerySet
+from django.utils.module_loading import import_string
+
+from ..conf import ask_settings
+from ..exceptions import AskConfigError, AskScopeError
+from ..introspect.schema import ModelInfo, build_tier0_index
+
+
+@dataclass
+class ResolvedScope:
+    name: str
+    schema: Any  # "__all__" or list of "app_label" / "app_label.ModelName"
+    data_mode: str = "full"
+    exclude_paths: set[str] = field(default_factory=set)
+    row_filter: Callable[[Any], Any] | None = None
+    code_answers: bool = False
+    description: str = ""
+
+    # -- visibility ------------------------------------------------------
+
+    def is_model_visible(self, info: ModelInfo) -> bool:
+        if self.schema == "__all__":
+            return True
+        for entry in self.schema:
+            if "." in entry:
+                if info.label.lower() == entry.lower():
+                    return True
+            elif info.app_label.lower() == entry.lower():
+                return True
+        return False
+
+    def visible_index(self) -> list[ModelInfo]:
+        """Tier0 index filtered to this scope, with scope excludes applied.
+
+        Relation fields pointing at models outside the scope are removed as
+        well: invisible targets must not even be mentionable.
+        """
+        all_infos = build_tier0_index()
+        visible_labels = {i.label for i in all_infos if self.is_model_visible(i)}
+        visible = []
+        for info in all_infos:
+            if info.label not in visible_labels:
+                continue
+            info = self._apply_field_excludes(info)
+            info = self._drop_invisible_relations(info, visible_labels)
+            visible.append(info)
+        return visible
+
+    @staticmethod
+    def _drop_invisible_relations(info: ModelInfo, visible_labels: set[str]) -> ModelInfo:
+        def keep(field: Any) -> bool:
+            return not (
+                getattr(field, "is_relation", False)
+                and field.related_model
+                and field.related_model not in visible_labels
+            )
+
+        fields = [f for f in info.fields if keep(f)]
+        reverse = [r for r in info.reverse_relations if keep(r)]
+        if len(fields) == len(info.fields) and len(reverse) == len(info.reverse_relations):
+            return info
+        hidden = {f.name for f in info.fields if not keep(f)}
+        return ModelInfo(
+            app_label=info.app_label,
+            model_name=info.model_name,
+            label=info.label,
+            verbose_name=info.verbose_name,
+            docstring=info.docstring,
+            business_note=info.business_note,
+            fields=fields,
+            excluded_fields=info.excluded_fields | hidden,
+            reverse_relations=reverse,
+        )
+
+    def _apply_field_excludes(self, info: ModelInfo) -> ModelInfo:
+        """Drop fields matched by scope-level exclude paths.
+
+        Exclude entries may be plain field names ("phone") applying to every
+        model, or paths ("customer__phone") whose final segment is dropped
+        from any model owning it — a field excluded anywhere is excluded
+        everywhere.
+        """
+        if not self.exclude_paths:
+            return info
+        final_segments = {p.split("__")[-1] for p in self.exclude_paths}
+        fields = [f for f in info.fields if f.name not in final_segments]
+        if len(fields) == len(info.fields):
+            return info
+        clone = ModelInfo(
+            app_label=info.app_label,
+            model_name=info.model_name,
+            label=info.label,
+            verbose_name=info.verbose_name,
+            docstring=info.docstring,
+            business_note=info.business_note,
+            fields=fields,
+            excluded_fields=info.excluded_fields | final_segments,
+            reverse_relations=list(info.reverse_relations),
+        )
+        return clone
+
+    def excluded_field_names(self) -> set[str]:
+        return {p.split("__")[-1] for p in self.exclude_paths}
+
+    # -- row filtering -----------------------------------------------------
+
+    def apply_row_filter(self, queryset: QuerySet, user: Any) -> QuerySet:
+        """Wrap the queryset with the scope's row filter, if any."""
+        if self.row_filter is None:
+            return queryset
+        condition = self.row_filter(user)
+        if condition is None:
+            return queryset.none()
+        if isinstance(condition, Q):
+            return queryset.filter(condition)
+        if isinstance(condition, dict):
+            return queryset.filter(**condition)
+        raise AskConfigError(
+            f"row_filter for scope {self.name!r} must return a Q object, a dict, or None."
+        )
+
+
+def _load_row_filter(spec: Any, scope_name: str) -> Callable[[Any], Any] | None:
+    if spec is None:
+        return None
+    if callable(spec):
+        return spec
+    try:
+        loaded = import_string(spec)
+    except ImportError as exc:
+        raise AskConfigError(
+            f'ASK_AI["SCOPES"][{scope_name!r}]["row_filter"] dotted path {spec!r} '
+            f"could not be imported: {exc}"
+        ) from exc
+    if not callable(loaded):
+        raise AskConfigError(f"row_filter {spec!r} for scope {scope_name!r} is not callable.")
+    return loaded
+
+
+def build_scope(name: str) -> ResolvedScope:
+    scopes = ask_settings.SCOPES
+    if name not in scopes:
+        raise AskScopeError(f"Unknown scope {name!r}.", scope=name)
+    cfg = scopes[name]
+    return ResolvedScope(
+        name=name,
+        schema=cfg.get("schema", "__all__"),
+        data_mode=cfg.get("data", "full"),
+        exclude_paths=set(cfg.get("exclude", []) or []),
+        row_filter=_load_row_filter(cfg.get("row_filter"), name),
+        code_answers=bool(cfg.get("code_answers", False)),
+        description=str(cfg.get("description", "")),
+    )
+
+
+def resolve_scope_for_user(user: Any, override: str | None = None) -> ResolvedScope:
+    """Resolve the scope from the user's Django Groups.
+
+    Priority: explicit override (trusted surfaces only, e.g. REPL --scope) >
+    first group name that matches a configured scope > "default" for
+    superusers. Regular users with no matching group get AskScopeError —
+    access is opt-in, never accidental.
+    """
+    if override is not None:
+        return build_scope(override)
+
+    scopes = ask_settings.SCOPES
+    if user is not None and getattr(user, "is_authenticated", False):
+        group_names = list(user.groups.order_by("name").values_list("name", flat=True))
+        for group in group_names:
+            if group in scopes:
+                return build_scope(group)
+        if getattr(user, "is_superuser", False):
+            return build_scope("default")
+        raise AskScopeError(
+            "None of your groups map to an ask-ai scope.",
+            groups=group_names,
+        )
+    if user is None:
+        # trusted in-process calls (shell, code without a user) use default
+        return build_scope("default")
+    raise AskScopeError("You must be signed in to ask questions.")
