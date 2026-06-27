@@ -1,0 +1,187 @@
+"""Safe execution of validated queryset expressions.
+
+Terminal methods (``count()``, ``aggregate()``, ``first()``, ...) execute the
+query the instant they run. If we simply ``eval`` the whole expression, a
+row-filtered scope would be bypassed: ``Order.objects.count()`` would count
+every row before the filter is applied. So we peel any trailing terminal call
+and slices off the validated AST, evaluate only the lazy queryset core in the
+sandbox, wrap it with the scope's row filter and DB alias, gate the cost, then
+re-apply the slices and terminal call under a statement timeout.
+"""
+
+from __future__ import annotations
+
+import ast
+from dataclasses import dataclass
+from typing import Any
+
+from django.db import models
+
+from ..conf import ask_settings
+from ..context.scopes import ResolvedScope
+from ..exceptions import AskValidationError
+from .guardrails import ExecutionResult, execute_queryset, gate_cost, statement_timeout
+from .validator import QuerysetValidator
+
+TERMINAL_METHODS = frozenset(
+    {"count", "exists", "first", "last", "earliest", "latest", "aggregate"}
+)
+
+
+def _unparse(node: ast.AST, source: str) -> str:
+    """ast.unparse with a Python 3.8 fallback via source segments."""
+    if hasattr(ast, "unparse"):
+        return ast.unparse(node)
+    segment = ast.get_source_segment(source, node)
+    if segment is None:  # pragma: no cover - single-line normalized input
+        raise AskValidationError("Could not extract expression segment.", matched_pattern="segment")
+    return segment
+
+
+def _unwrap_index(sl: ast.AST) -> ast.AST:
+    """Python 3.8 wraps subscript values in ast.Index; unwrap for uniformity."""
+    if sl.__class__.__name__ == "Index":
+        return sl.value  # type: ignore[attr-defined]
+    return sl
+
+
+def normalize_expression(expr: str, allowed_models: dict[str, type]) -> str:
+    """Deterministic cleanup of common LLM slips before validation.
+
+    - strips code fences and a trailing semicolon
+    - collapses multi-line chained expressions onto one line
+    - strips app-label prefixes: shop.Order.objects -> Order.objects
+    - rewrites module-style temporal idioms to the frozen-namespace names
+      (datetime.date.today() -> date.today(), datetime.timedelta -> timedelta)
+    - if the result still fails to parse, repairs common JSON-escaping and
+      smart-quote damage (name="test\\" -> name="test") and retries once
+
+    The validator still gates the result; this only removes noise.
+    """
+    import re
+
+    expr = expr.strip()
+    if expr.startswith("```"):
+        expr = re.sub(r"^```(?:python)?\s*|\s*```$", "", expr, flags=re.DOTALL).strip()
+    expr = expr.rstrip(";")
+    # invisible bidi/zero-width marks leak in around RTL text; never valid code
+    expr = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]", "", expr)
+    expr = " ".join(expr.split())
+    # ".method" continuation glued after ")" needs no space: harmless either way
+    for name in allowed_models:
+        expr = re.sub(rf"\b[\w.]+\.({re.escape(name)})\.objects\b", r"\1.objects", expr)
+    # the namespace binds date/datetime/timedelta directly (not the module)
+    expr = re.sub(r"\bdatetime\.(date|datetime|timedelta|timezone)\b", r"\1", expr)
+    expr = re.sub(r"\bdjango\.utils\.timezone\b", "timezone", expr)
+    expr = expr.strip()
+
+    # syntax-repair pass: only fires when the expression cannot parse, so a
+    # legitimate backslash or curly quote inside a parseable string survives
+    try:
+        ast.parse(expr, mode="eval")
+    except (SyntaxError, ValueError):
+        candidate = expr.replace('\\"', '"').replace("\\'", "'")
+        candidate = candidate.translate(str.maketrans("\u201c\u201d\u2018\u2019", "\"\"''"))
+        try:
+            ast.parse(candidate, mode="eval")
+        except (SyntaxError, ValueError):
+            pass
+        else:
+            expr = candidate
+    return expr
+
+
+@dataclass
+class _Peeled:
+    core_source: str
+    slices: list[ast.Subscript]
+    terminal_call: ast.Call | None
+    terminal_attr: str | None
+
+
+def _peel(tree: ast.Expression, source: str) -> _Peeled:
+    node: ast.AST = tree.body
+    slices: list[ast.Subscript] = []
+    while isinstance(node, ast.Subscript):
+        slices.append(node)
+        node = node.value
+    terminal_attr = None
+    terminal_call = None
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in TERMINAL_METHODS
+    ):
+        terminal_attr = node.func.attr
+        terminal_call = node
+        node = node.func.value
+    return _Peeled(_unparse(node, source), slices, terminal_call, terminal_attr)
+
+
+def run_queryset_expression(
+    expr: str,
+    validator: QuerysetValidator,
+    *,
+    user: Any,
+    scope: ResolvedScope,
+    excluded_fields: set[str],
+    return_qs: bool = False,
+    confirm: bool = False,
+) -> tuple[ExecutionResult | None, models.QuerySet | None, str]:
+    """Validate, wrap with the row filter, gate cost, then execute.
+
+    Returns ``(result, queryset, expression)``. ``queryset`` is the
+    row-filtered lazy queryset (for ``return_qs``); ``result`` is None in that
+    case.
+    """
+    expr = normalize_expression(expr, validator.allowed_models)
+    tree = validator.validate(expr)
+    peeled = _peel(tree, expr)
+    validated = expr
+
+    core = validator.execute(peeled.core_source)
+    if isinstance(core, models.Manager):
+        core = core.all()
+    if not isinstance(core, models.QuerySet):
+        raise AskValidationError(
+            "Expression core did not produce a queryset.", matched_pattern="core"
+        )
+
+    queryset = scope.apply_row_filter(core, user)
+    queryset = queryset.using(ask_settings.DATABASE_ALIAS)
+
+    if return_qs and peeled.terminal_call is None and not peeled.slices:
+        return None, queryset, validated
+
+    cost = gate_cost(queryset, confirm=confirm)
+
+    for subscript in reversed(peeled.slices):
+        sl = _unwrap_index(subscript.slice)
+        if isinstance(sl, ast.Slice):
+            lower = sl.lower.value if isinstance(sl.lower, ast.Constant) else None
+            upper = sl.upper.value if isinstance(sl.upper, ast.Constant) else None
+            queryset = queryset[lower:upper]
+        elif isinstance(sl, ast.Constant):
+            queryset = queryset[sl.value : sl.value + 1]
+
+    if peeled.terminal_call is None:
+        if return_qs and isinstance(queryset, models.QuerySet):
+            return None, queryset, validated
+        result = execute_queryset(queryset, excluded_fields=excluded_fields, confirm=confirm)
+        result.estimated_cost = cost if cost is not None else result.estimated_cost
+        return result, None, validated
+
+    # terminal scalar: evaluate call args in the sandbox, run under timeout
+    call = peeled.terminal_call
+    args = [validator.execute_value(_unparse(a, expr)) for a in call.args]
+    kwargs = {
+        kw.arg: validator.execute_value(_unparse(kw.value, expr))
+        for kw in call.keywords
+        if kw.arg is not None
+    }
+    method = getattr(queryset, peeled.terminal_attr)
+    with statement_timeout():
+        value = method(*args, **kwargs)
+    result = execute_queryset(value, excluded_fields=excluded_fields, confirm=confirm)
+    result.estimated_cost = cost if cost is not None else result.estimated_cost
+    return result, None, validated
