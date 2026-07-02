@@ -1,0 +1,57 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>{{ title }}</h1>
+
+<h2>Top questions</h2>
+<table>
+  <thead><tr><th>Question</th><th>Count</th></tr></thead>
+  <tbody>
+  {% for row in top_questions %}
+    <tr><td>{{ row.question }}</td><td>{{ row.n }}</td></tr>
+  {% empty %}
+    <tr><td colspan="2">No asks yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Top refused / blocked</h2>
+<table>
+  <thead><tr><th>Question</th><th>Error</th><th>Count</th></tr></thead>
+  <tbody>
+  {% for row in top_refused %}
+    <tr><td>{{ row.question }}</td><td>{{ row.error_class }}</td><td>{{ row.n }}</td></tr>
+  {% empty %}
+    <tr><td colspan="3">No refusals yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>By scope (tokens)</h2>
+<table>
+  <thead><tr><th>Scope</th><th>Asks</th><th>Tokens in</th><th>Tokens out</th></tr></thead>
+  <tbody>
+  {% for row in by_scope %}
+    <tr>
+      <td>{{ row.scope }}</td>
+      <td>{{ row.n }}</td>
+      <td>{{ row.tokens_in_sum|default:0 }}</td>
+      <td>{{ row.tokens_out_sum|default:0 }}</td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="4">No data.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Last 14 days</h2>
+<table>
+  <thead><tr><th>Day</th><th>Asks</th></tr></thead>
+  <tbody>
+  {% for row in by_day %}
+    <tr><td>{{ row.day }}</td><td>{{ row.n }}</td></tr>
+  {% empty %}
+    <tr><td colspan="2">No data.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
