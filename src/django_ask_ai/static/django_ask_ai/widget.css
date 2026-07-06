@@ -1,0 +1,104 @@
+.ask-ai-widget {
+  --ask-bg: #ffffff;
+  --ask-border: #e2e5ea;
+  --ask-accent: #2f6fed;
+  --ask-bot: #f4f6f9;
+  --ask-user: #e8f0fe;
+  border: 1px solid var(--ask-border);
+  border-radius: 12px;
+  background: var(--ask-bg);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ask-ai-compact { max-width: 380px; }
+.ask-ai-log {
+  padding: 14px;
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ask-ai-compact .ask-ai-log { max-height: 240px; }
+.ask-ai-msg {
+  padding: 9px 12px;
+  border-radius: 10px;
+  max-width: 85%;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ask-ai-bot { background: var(--ask-bot); align-self: flex-start; }
+.ask-ai-user { background: var(--ask-user); align-self: flex-end; }
+.ask-ai-pending { opacity: 0.6; font-style: italic; }
+.ask-ai-widget form { border-top: 1px solid var(--ask-border); padding: 10px; }
+.ask-ai-row { display: flex; gap: 8px; }
+.ask-ai-row input {
+  flex: 1;
+  border: 1px solid var(--ask-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+}
+.ask-ai-row input:focus { outline: 2px solid var(--ask-accent); border-color: transparent; }
+.ask-ai-row button {
+  border: 0;
+  border-radius: 8px;
+  background: var(--ask-accent);
+  color: #fff;
+  padding: 8px 16px;
+  font: inherit;
+  cursor: pointer;
+}
+.ask-ai-row button:disabled { opacity: 0.5; cursor: default; }
+.ask-ai-row button.ask-ai-explain {
+  background: #5f6368;
+}
+.ask-ai-hint {
+  margin: 0 0 8px;
+  font-size: 12px;
+  opacity: 0.75;
+}
+.ask-ai-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.ask-ai-suggestion {
+  border: 1px solid var(--ask-border, #e2e5ea);
+  background: #fff;
+  color: inherit;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font: 12px/1.3 system-ui, sans-serif;
+  cursor: pointer;
+}
+.ask-ai-chart-wrap {
+  margin-top: 10px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.ask-ai-chart {
+  display: block;
+  max-width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--ask-border, #e2e5ea);
+}
+.ask-ai-followups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+@media (prefers-color-scheme: dark) {
+  .ask-ai-widget {
+    --ask-bg: #17191d;
+    --ask-border: #33363c;
+    --ask-bot: #23262b;
+    --ask-user: #1d2a45;
+    color: #e6e8eb;
+  }
+}

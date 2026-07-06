@@ -1,0 +1,16 @@
+{% load static %}
+<div class="ask-ai-widget{% if compact %} ask-ai-compact{% endif %}" data-ask-url="{% url 'django_ask_ai:widget' %}">
+  <div class="ask-ai-log" data-ask-log>
+    <div class="ask-ai-msg ask-ai-bot">{{ greeting }}</div>
+  </div>
+  <form method="post" action="{% url 'django_ask_ai:widget' %}" data-ask-form>
+    {% csrf_token %}
+    <div class="ask-ai-row">
+      <input type="text" name="question" placeholder="Type your question…"
+             autocomplete="off" required data-ask-input>
+      <button type="submit">Ask</button>
+    </div>
+  </form>
+</div>
+<link rel="stylesheet" href="{% static 'django_ask_ai/widget.css' %}">
+<script src="{% static 'django_ask_ai/widget.js' %}" defer></script>
