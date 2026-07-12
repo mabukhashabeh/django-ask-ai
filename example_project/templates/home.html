@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>django-ask-ai demo shop</title>
+  <style>
+    body { font: 16px/1.6 system-ui, sans-serif; max-width: 720px; margin: 48px auto; padding: 0 16px; color: #1c1e21; }
+    code { background: #f2f4f7; padding: 2px 6px; border-radius: 4px; }
+    a.btn { display: inline-block; background: #2f6fed; color: #fff; padding: 10px 18px; border-radius: 8px; text-decoration: none; margin-right: 8px; }
+    table { border-collapse: collapse; }
+    td, th { border: 1px solid #e2e5ea; padding: 6px 12px; text-align: left; }
+  </style>
+</head>
+<body>
+  <h1>django-ask-ai demo shop</h1>
+  <p>Your Django project can answer questions now. Sign in as any demo user
+     (password <code>demo1234</code>) and try the console.</p>
+  <table>
+    <tr><th>User</th><th>Scope</th><th>Can see</th></tr>
+    <tr><td>admin</td><td>default</td><td>Everything, incl. code answers</td></tr>
+    <tr><td>sana_support</td><td>support</td><td>Orders &amp; shipping, no contact details</td></tr>
+    <tr><td>maya_manager</td><td>managers</td><td>Whole shop, aggregates only</td></tr>
+    <tr><td>alice</td><td>customers</td><td>Only her own orders</td></tr>
+  </table>
+  <p style="margin-top:24px">
+    <a class="btn" href="/accounts/login/">Sign in</a>
+    <a class="btn" href="/console/" style="background:#444">Open console</a>
+  </p>
+  <p>Try: <em>"How many orders were paid this month?"</em>,
+     <em>"Top 3 countries by revenue?"</em>,
+     <em>"Which products are low on stock?"</em></p>
+</body>
+</html>

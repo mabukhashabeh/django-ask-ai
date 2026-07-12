@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sign in — demo shop</title>
+  <style>
+    body { font: 16px/1.6 system-ui, sans-serif; max-width: 360px; margin: 80px auto; padding: 0 16px; }
+    input { width: 100%; padding: 9px 10px; margin: 4px 0 14px; border: 1px solid #cfd4dc; border-radius: 8px; font: inherit; }
+    button { width: 100%; background: #2f6fed; color: #fff; border: 0; padding: 11px; border-radius: 8px; font: inherit; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>Sign in</h1>
+  <form method="post">
+    {% csrf_token %}
+    <label>Username{{ form.username }}</label>
+    <label>Password{{ form.password }}</label>
+    <button type="submit">Sign in</button>
+  </form>
+  <p>Demo users: admin, sana_support, maya_manager, alice — password <code>demo1234</code>.</p>
+</body>
+</html>
