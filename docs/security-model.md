@@ -1,0 +1,66 @@
+# Security model
+
+Design rule: **the LLM is untrusted input, and so is everything it emits.**
+No security property of this package depends on a prompt being obeyed.
+
+## The pipeline and its gates
+
+```
+question
+  │
+  ├─ 1. scope resolution ........ code decides visibility (Groups)
+  ├─ 2. context build ........... only visible schema is rendered
+  ├─ 3. join pathfinding ........ BFS through visible models only
+  ├─ 4. LLM translate ........... returns typed JSON, never executes
+  ├─ 5. validate & execute
+  │      ├─ raw-string denylist (defense in depth)
+  │      ├─ AST node-type allowlist (no lambdas/comprehensions/f-strings…)
+  │      ├─ root check: must start <Model>.objects, Model in scope
+  │      ├─ method / callable / lookup-path allowlists
+  │      ├─ frozen eval: {"__builtins__": {}} + scoped models only
+  │      ├─ row filter wraps the queryset BEFORE terminal calls
+  │      ├─ EXPLAIN cost gate, statement timeout, MAX_ROWS collapse
+  │      └─ excluded fields stripped from result payloads
+  └─ 6. LLM format .............. sees aggregates / capped sample only
+```
+
+Any gate failing produces a friendly refusal, an `AskLog` row with the
+error class, and (for the first validation failure) one self-repair
+round-trip where the model sees its own error.
+
+## What the LLM sees
+
+- Model names, field names/types, choices, `help_text`, docstrings,
+  `ask_business` notes, your glossary and rules, routed doc chunks.
+- For `instance.ask_about()`: that single record's values, PII-stripped —
+  the one deliberate row-value exception, opted into per call.
+- **Never**: source code, settings values, connection strings, excluded or
+  PII fields, models outside the scope, or query result rows beyond the
+  capped/stripped payload used to phrase the answer.
+
+## What execution can do
+
+Read. Only read. The validator has no allowlisted write method, `eval` runs
+without builtins so `__import__`/`open`/`getattr` do not exist, and dunder
+access is rejected at both the string and AST level. The injection corpus
+(`tests/security/corpus.txt`, 150+ hostile expressions) runs in CI — a
+single passing entry fails the build, and the corpus only grows.
+
+## Auditing
+
+`AskLog` records user, scope, surface, question (+hash), output type,
+generated expression, token counts, duration, block stage, and error class.
+Prompt/response bodies are stored only with `AUDIT_STORE_PROMPTS = True`.
+The admin view is read-only.
+
+## Threat notes
+
+- **Prompt injection via field values**: query *results* are shown to the
+  formatting model, so a malicious row could try to steer the phrasing of
+  an answer. It cannot reach execution — the formatter's output is plain
+  text, never run. Keep `MAX_ROWS` conservative for untrusted-content models.
+- **Provider trust**: context (schema + business vocabulary) leaves your
+  process when using cloud providers. Use Ollama or a private endpoint if
+  that metadata is itself sensitive.
+- **Cost abuse**: throttle the API (`API_THROTTLE_RATE`), cap
+  `MAX_QUERY_COST`, and keep the aggregate cache on.
