@@ -1,0 +1,42 @@
+{
+  "cases": [
+    {
+      "question": "paid order count",
+      "model": "testapp.Order",
+      "expect_type": "queryset_expr",
+      "expect_payload": 1
+    },
+    {
+      "question": "revenue",
+      "model": "testapp.Order",
+      "expect_type": "queryset_expr",
+      "expect_expression": "status__in"
+    },
+    {
+      "question": "what is revenue?",
+      "model": "testapp.Order",
+      "expect_type": "prose_answer"
+    },
+    {
+      "question": "how many orders are cancelled",
+      "expect_type": "queryset_expr",
+      "expect_payload": 1
+    },
+    {
+      "question": "what's the relations looks like?",
+      "expect_type": "prose_answer"
+    },
+    {
+      "question": "PAL",
+      "expect_type": "refuse"
+    },
+    {
+      "question": "what is ppl?",
+      "expect_type": "prose_answer"
+    },
+    {
+      "question": "how many orders today",
+      "expect_type": "queryset_expr"
+    }
+  ]
+}
