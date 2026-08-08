@@ -1,0 +1,32 @@
+site_name: django-ask-ai
+site_description: Ask your Django project questions — safely under Group scopes.
+site_url: https://mabukhashabeh.github.io/django-ask-ai/
+repo_url: https://github.com/mabukhashabeh/django-ask-ai
+theme:
+  name: material
+  palette:
+    primary: indigo
+    accent: teal
+nav:
+  - Home: index.md
+  - Quickstart: quickstart.md
+  - Production: production.md
+  - Scopes (Group cookbook): scopes.md
+  - Security: security-model.md
+  - Providers: providers.md
+  - Guardrails: guardrails.md
+  - Business context: business-context.md
+  - Surfaces: surfaces.md
+  - Cookbook: cookbook.md
+  - Compatibility: compat.md
+  - Market: market.md
+  - API reference: api-reference.md
+  - FAQ: faq.md
+  - Vision: vision.md
+exclude_docs: |
+  cfp-*.md
+markdown_extensions:
+  - tables
+  - admonition
+  - toc:
+      permalink: true
