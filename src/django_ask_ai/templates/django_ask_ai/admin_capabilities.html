@@ -1,0 +1,35 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if capabilities_error %}
+<p class="errornote">{{ capabilities_error }}</p>
+{% endif %}
+<p>
+  Scope: <strong>{{ capabilities.scope }}</strong>
+  {% if capabilities.description %}— {{ capabilities.description }}{% endif %}
+  · data mode: <code>{{ capabilities.data_mode }}</code>
+</p>
+
+<h2>Visible models</h2>
+<ul>
+  {% for t in capabilities.topics %}
+  <li><code>{{ t.model }}</code>{% if t.about %} — {{ t.about }}{% endif %}</li>
+  {% empty %}
+  <li>No models visible in this scope.</li>
+  {% endfor %}
+</ul>
+
+<h2>Suggested questions</h2>
+<ul>
+  {% for s in capabilities.suggestions %}
+  <li>{{ s }}</li>
+  {% empty %}
+  <li>No suggestions yet — add <code>ask_business</code> / metrics in <code>ask_context.py</code>.</li>
+  {% endfor %}
+</ul>
+
+<p>
+  API equivalent: <code>GET /ask/capabilities/</code>
+  (requires <code>django-ask-ai[drf]</code>).
+</p>
+{% endblock %}
