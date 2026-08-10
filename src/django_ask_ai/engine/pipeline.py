@@ -176,6 +176,21 @@ class Pipeline:
                 result.library_source = "clarify"
                 return self._finish(result, question, user, surface, started)
 
+            # Writes never reach the LLM — refuse in code (no ORM tips in prose).
+            from .intent import is_write_request
+
+            if is_write_request(question) and instance is None:
+                result.output_type = "refuse"
+                result.blocked = True
+                result.blocked_stage = "write_intent"
+                result.answer = (
+                    "I can only answer read-only questions. "
+                    "Deletes, updates, and other writes are not allowed."
+                )
+                result.payload = None
+                result.library_source = "guardrail"
+                return self._finish(result, question, user, surface, started)
+
             # zero-token path: temporal day counts before metrics (so
             # "how many orders today" is not stolen by a "how many orders" alias)
             library_hit = self._stage(
@@ -1259,10 +1274,16 @@ class Pipeline:
     @staticmethod
     def _localize_prose(question: str, text: str) -> str:
         """Keep prose/refuse answers in the question's language/script."""
-        from .formatter import rewrite_in_question_language
+        from .formatter import _leaks_orm, _looks_garbled, rewrite_in_question_language
         from .language import ensure_answer_language, same_script
 
         safe = None
+        if text and (_leaks_orm(text) or _looks_garbled(text)):
+            # Never ship ORM snippets or broken free-model soup to end users.
+            text = (
+                "I can only answer read-only questions about data you're "
+                "allowed to see — without changing anything."
+            )
         if text and not same_script(question, text):
             safe = (
                 f"I didn't understand “{(question or '').strip()}”. "

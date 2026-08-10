@@ -22,13 +22,32 @@ def test_temporal_day_detects_today():
     assert temporal_day("orders yesterday") == "yesterday"
 
 
-def test_temporal_count_expression_uses_placed_at(shop_data):
+def test_temporal_count_expression_uses_date_field(shop_data):
     from tests.testapp.models import Order
 
     expr = temporal_count_expression(Order, "how many orders today")
     assert expr is not None
-    assert "created_at__date=timezone.localdate()" in expr or "placed_at" in expr
+    assert "created_at__date=timezone.localdate()" in expr
     assert ".count()" in expr
+
+
+def test_pick_date_field_prefers_scheduled_over_created():
+    from django_ask_ai.engine.temporal import pick_date_field_from_info
+    from django_ask_ai.introspect.schema import FieldInfo, ModelInfo
+
+    info = ModelInfo(
+        app_label="probe",
+        model_name="Visit",
+        label="probe.Visit",
+        verbose_name="visit",
+        docstring="",
+        business_note="",
+        fields=[
+            FieldInfo(name="scheduled_at", internal_type="DateTimeField"),
+            FieldInfo(name="created_at", internal_type="DateTimeField"),
+        ],
+    )
+    assert pick_date_field_from_info(info) == "scheduled_at"
 
 
 def test_pipeline_answers_orders_today_zero_token(shop_data):

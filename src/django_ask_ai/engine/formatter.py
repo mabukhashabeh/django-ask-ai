@@ -102,7 +102,7 @@ def format_answer(
     tokens_in, tokens_out = response.tokens_in, response.tokens_out
     plain = humanize_data_answer(question, payload)
     # LLMs sometimes garble digits; a wrong number is worse than a plain one
-    if not _scalar_faithful(payload, answer):
+    if not _scalar_faithful(payload, answer) or _looks_garbled(answer) or _leaks_orm(answer):
         answer = plain
     elif not same_script(question, answer):
         answer = ensure_answer_language(
@@ -115,6 +115,33 @@ def format_answer(
         # "550" alone feels broken in chat — wrap with the user's phrasing
         answer = plain
     return answer, tokens_in, tokens_out
+
+
+def _leaks_orm(text: str) -> bool:
+    """True when the answer exposes ORM/SQL that end users should not see."""
+    import re
+
+    return bool(
+        re.search(
+            r"(?i)\.objects\.|\bSELECT\b|\bDELETE\s+FROM\b|\bUPDATE\s+\w+\s+SET\b|"
+            r"timezone\.localdate|__date=",
+            text or "",
+        )
+    )
+
+
+def _looks_garbled(text: str) -> bool:
+    """Catch broken free-model prose (markdown soup, token loops)."""
+    import re
+
+    t = text or ""
+    if t.count("**") >= 4 or t.count("__") >= 4:
+        return True
+    if re.search(r"(?i)\b(\w+)(?:\s+\1){3,}\b", t):
+        return True
+    if re.search(r"(?i)\bthe(?:\s+the){3,}\b", t):
+        return True
+    return False
 
 
 def _is_bare_number(text: str) -> bool:

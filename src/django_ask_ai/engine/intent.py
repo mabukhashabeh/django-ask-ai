@@ -60,6 +60,21 @@ _KNOWLEDGE_RE = re.compile(
 # Generic English/Arabic plurals when no host nouns are available yet.
 _GENERIC_ENTITY_RE = re.compile(r"(?i)\b(records?|rows?|items?|entries?|objects?|صفوف|سجلات)\b")
 
+# Destructive / write asks — refuse in code before any LLM call.
+_WRITE_RE = re.compile(
+    r"(?i)\b("
+    r"delete|destroy|drop|truncate|wipe|purge|"
+    r"remove\s+all|update\s+all|set\s+all|"
+    r"insert\s+into|bulk[_\s-]?create|bulk[_\s-]?update|"
+    r"احذف|حذف|امسح"
+    r")\b"
+)
+
+
+def is_write_request(question: str) -> bool:
+    """True when the user is asking to change or destroy data."""
+    return bool(_WRITE_RE.search(question or ""))
+
 
 def looks_quantitative(
     question: str,

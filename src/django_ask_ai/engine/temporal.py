@@ -14,17 +14,33 @@ from ..introspect.schema import ModelInfo, build_model_info
 _DAY_TODAY = frozenset({"today", "اليوم", "hoy", "heute", "aujourd"})
 _DAY_YESTERDAY = frozenset({"yesterday", "أمس", "امس", "البارحة", "ayer", "hier", "gestern"})
 
-# Generic Django conventions only — host-specific names are still discovered
-# via "creat"/"plac" substring fallback below.
-_PREFERRED_DATE_FIELDS = (
+# Prefer event/business timestamps over audit columns. "appointments today"
+# should use scheduled_at, not created_at, when both exist.
+_EVENT_DATE_FIELDS = (
+    "scheduled_at",
+    "scheduled",
+    "starts_at",
+    "start_at",
+    "start",
+    "placed_at",
+    "borrowed_at",
+    "due_at",
+    "occurs_at",
+    "event_at",
+    "appointment_at",
+    "booked_at",
+    "occurred_at",
+)
+_AUDIT_DATE_FIELDS = (
     "created_at",
     "created",
     "date_joined",
     "timestamp",
     "updated_at",
     "modified_at",
-    "placed_at",  # common commerce name; still optional preference only
 )
+_EVENT_NAME_HINTS = ("sched", "start", "plac", "due", "borrow", "book", "occur", "event")
+_AUDIT_NAME_HINTS = ("creat", "join", "modif", "updat")
 
 
 def temporal_day(question: str) -> str | None:
@@ -68,12 +84,19 @@ def pick_date_field_from_info(info: ModelInfo) -> str | None:
     if not dated:
         return None
     by_name = {f.name: f for f in dated}
-    for preferred in _PREFERRED_DATE_FIELDS:
+    for preferred in _EVENT_DATE_FIELDS:
         if preferred in by_name:
             return preferred
-    # prefer DateTimeField named like created/placed
     for f in dated:
-        if "creat" in f.name or "plac" in f.name or "join" in f.name:
+        lname = f.name.lower()
+        if any(h in lname for h in _EVENT_NAME_HINTS):
+            return f.name
+    for preferred in _AUDIT_DATE_FIELDS:
+        if preferred in by_name:
+            return preferred
+    for f in dated:
+        lname = f.name.lower()
+        if any(h in lname for h in _AUDIT_NAME_HINTS):
             return f.name
     return dated[0].name
 

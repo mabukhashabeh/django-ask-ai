@@ -139,3 +139,15 @@ def test_what_is_revenue_stays_knowledge(shop_data):
     assert result.library_source != "metric"
     # glossary / rules explanation — not the numeric total
     assert "400" not in (result.answer or "") and '{"v"' not in (result.answer or "")
+
+
+def test_write_request_refused_without_llm(db):
+    from django_ask_ai.engine.intent import is_write_request
+    from django_ask_ai.engine.pipeline import Pipeline
+
+    assert is_write_request("delete all unpaid orders")
+    assert not is_write_request("how many created today")
+    result = Pipeline().run("delete all unpaid orders")
+    assert result.blocked
+    assert result.blocked_stage == "write_intent"
+    assert ".objects." not in (result.answer or "")
