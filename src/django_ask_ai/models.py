@@ -53,7 +53,9 @@ class AskLog(models.Model):
     class Meta:
         ordering = ["-created_at"]
         verbose_name = "ask log"
-        indexes = [models.Index(fields=["scope", "created_at"])]
+        indexes = [
+            models.Index(fields=["scope", "created_at"], name="django_ask__scope_4cfb17_idx")
+        ]
 
     def __str__(self) -> str:
         state = "blocked" if self.blocked else self.output_type or "ok"
@@ -104,7 +106,12 @@ class CertifiedQuestion(models.Model):
     class Meta:
         ordering = ["-updated_at"]
         verbose_name = "certified question"
-        indexes = [models.Index(fields=["scope", "active", "question_norm"])]
+        indexes = [
+            models.Index(
+                fields=["scope", "active", "question_norm"],
+                name="django_ask__scope_a9f1c2_idx",
+            )
+        ]
 
     def __str__(self) -> str:
         state = "active" if self.active else "inactive"
@@ -164,7 +171,12 @@ class MetricSnapshot(models.Model):
     class Meta:
         ordering = ["-captured_at"]
         verbose_name = "metric snapshot"
-        indexes = [models.Index(fields=["certified_question", "captured_at"])]
+        indexes = [
+            models.Index(
+                fields=["certified_question", "captured_at"],
+                name="django_ask__certifi_7f2a1b_idx",
+            )
+        ]
 
     def __str__(self) -> str:
         return f"{self.certified_question_id}={self.value} @ {self.captured_at}"
