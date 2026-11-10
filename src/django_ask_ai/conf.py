@@ -54,6 +54,9 @@ DEFAULTS: dict[str, Any] = {
     "SCOPES": {
         "default": {"schema": "__all__", "data": "full", "code_answers": True},
     },
+    # Opt-in: also require Django's "<app>.view_<model>" permission for every
+    # model a generated query touches (roots, nested querysets, relation hops).
+    "REQUIRE_VIEW_PERMISSION": False,
     # audit & privacy
     "AUDIT": True,
     "AUDIT_STORE_PROMPTS": False,
@@ -129,6 +132,8 @@ class AskAISettings:
         self._validate_scopes()
         self._validate_numbers()
         self._validate_router()
+        if not isinstance(self._merged()["REQUIRE_VIEW_PERMISSION"], bool):
+            raise AskConfigError('ASK_AI["REQUIRE_VIEW_PERMISSION"] must be True or False.')
 
     def _validate_backends(self) -> None:
         backends = self._merged()["BACKENDS"]

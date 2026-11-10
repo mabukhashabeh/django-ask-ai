@@ -65,6 +65,16 @@ The filter wraps the queryset **before** any terminal method runs — a
 generated `Order.objects.count()` becomes
 `Order.objects.filter(customer__user=user).count()` at execution time.
 
+## Django view permissions (opt-in)
+
+Set `ASK_AI["REQUIRE_VIEW_PERMISSION"] = True` to also require Django's
+`<app_label>.view_<model_name>` permission (`user.has_perm`) for every model a
+generated query touches: the root model, any queryset nested in an argument,
+and every model reached through a relation hop (`customer__country` touches
+`Customer`). A missing permission refuses the question with
+`AskPermissionError` (a subclass of `AskScopeError`) naming the models; the
+refusal is recorded in `AskLog`. Off by default; superusers pass.
+
 ## Resolution order
 
 1. Explicit override (`scope="..."`) — only trusted surfaces (REPL, your code).

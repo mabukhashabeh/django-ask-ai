@@ -1,0 +1,1 @@
+New opt-in setting `ASK_AI["REQUIRE_VIEW_PERMISSION"]` (default `False`): when on, every model a generated query touches (root, nested queryset, relation hop) needs the user's Django `view_<model>` permission. Missing permissions raise `AskPermissionError` (a subclass of `AskScopeError`) naming the models, and the refusal is recorded in `AskLog`.

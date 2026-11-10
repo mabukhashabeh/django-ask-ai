@@ -34,6 +34,22 @@ class AskScopeError(AskError):
     default_message = "You do not have a scope that allows asking questions."
 
 
+class AskPermissionError(AskScopeError):
+    """Raised when REQUIRE_VIEW_PERMISSION is on and a view permission is missing."""
+
+    default_message = "You do not have permission to view the data this question needs."
+
+    def __init__(
+        self,
+        message: str | None = None,
+        *,
+        missing_models: list[str] | None = None,
+        **details: object,
+    ) -> None:
+        self.missing_models = missing_models or []
+        super().__init__(message, **details)
+
+
 class AskRoutingError(AskError):
     """Raised when no visible model matches the question."""
 

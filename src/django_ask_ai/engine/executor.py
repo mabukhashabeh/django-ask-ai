@@ -22,6 +22,7 @@ from ..conf import ask_settings
 from ..context.scopes import ResolvedScope
 from ..exceptions import AskValidationError
 from .guardrails import ExecutionResult, execute_queryset, gate_cost, statement_timeout
+from .permissions import check_view_permissions
 from .validator import QuerysetValidator
 
 TERMINAL_METHODS = frozenset(
@@ -176,6 +177,7 @@ def run_queryset_expression(
     """
     expr = normalize_expression(expr, validator.allowed_models)
     tree = validator.validate(expr)
+    check_view_permissions(tree, validator.allowed_models, user)
     peeled = _peel(tree, expr)
     validated = expr
 
