@@ -171,7 +171,8 @@ def resolve_scope_for_user(user: Any, override: str | None = None) -> ResolvedSc
     """Resolve the scope from the user's Django Groups.
 
     Priority: explicit override (trusted surfaces only, e.g. REPL --scope) >
-    first group name that matches a configured scope > "default" for
+    the one group name that matches a configured scope (ties broken by
+    ASK_AI["SCOPE_PRIORITY"], otherwise refused) > "default" for
     superusers. Regular users with no matching group get AskScopeError —
     access is opt-in, never accidental.
     """
@@ -181,9 +182,9 @@ def resolve_scope_for_user(user: Any, override: str | None = None) -> ResolvedSc
     scopes = ask_settings.SCOPES
     if user is not None and getattr(user, "is_authenticated", False):
         group_names = list(user.groups.order_by("name").values_list("name", flat=True))
-        for group in group_names:
-            if group in scopes:
-                return build_scope(group)
+        matches = [group for group in group_names if group in scopes]
+        if matches:
+            return build_scope(_pick_scope(matches))
         if getattr(user, "is_superuser", False):
             return build_scope("default")
         raise AskScopeError(
@@ -194,3 +195,22 @@ def resolve_scope_for_user(user: Any, override: str | None = None) -> ResolvedSc
         # trusted in-process calls (shell, code without a user) use default
         return build_scope("default")
     raise AskScopeError("You must be signed in to ask questions.")
+
+
+def _pick_scope(matches: list[str]) -> str:
+    """One scope for a user whose Groups match several configured scopes.
+
+    ASK_AI["SCOPE_PRIORITY"] lists scope names, highest priority first; the
+    earliest listed match wins. If none of the matches is listed, the choice
+    is ambiguous and refused rather than guessed.
+    """
+    if len(matches) == 1:
+        return matches[0]
+    for name in ask_settings.SCOPE_PRIORITY:
+        if name in matches:
+            return str(name)
+    raise AskScopeError(
+        f"Your groups match more than one ask-ai scope ({', '.join(matches)}). "
+        'Ask an administrator to list the winner in ASK_AI["SCOPE_PRIORITY"].',
+        groups=matches,
+    )

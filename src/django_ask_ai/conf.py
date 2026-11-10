@@ -57,6 +57,9 @@ DEFAULTS: dict[str, Any] = {
     # Opt-in: also require Django's "<app>.view_<model>" permission for every
     # model a generated query touches (roots, nested querysets, relation hops).
     "REQUIRE_VIEW_PERMISSION": False,
+    # Scope names, highest priority first: picks the scope for a user whose
+    # Groups match several scopes. Without it such a user is refused.
+    "SCOPE_PRIORITY": [],
     # audit & privacy
     "AUDIT": True,
     "AUDIT_STORE_PROMPTS": False,
@@ -205,6 +208,15 @@ class AskAISettings:
                 raise AskConfigError(
                     f'ASK_AI["SCOPES"][{name!r}]["row_filter"] must be a dotted-path '
                     "string or a callable(user) -> Q/dict."
+                )
+        priority = self._merged()["SCOPE_PRIORITY"]
+        if not isinstance(priority, (list, tuple)) or not all(isinstance(n, str) for n in priority):
+            raise AskConfigError('ASK_AI["SCOPE_PRIORITY"] must be a list of scope names.')
+        for name in priority:
+            if name not in scopes:
+                raise AskConfigError(
+                    f'ASK_AI["SCOPE_PRIORITY"] references unknown scope {name!r}.'
+                    f"{_suggest(name, set(scopes))}"
                 )
 
     def _validate_numbers(self) -> None:

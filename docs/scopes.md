@@ -78,9 +78,21 @@ refusal is recorded in `AskLog`. Off by default; superusers pass.
 ## Resolution order
 
 1. Explicit override (`scope="..."`) — only trusted surfaces (REPL, your code).
-2. First matching Group name (alphabetical) for authenticated users.
+2. The Group name that matches a configured scope, for authenticated users.
 3. `default` for superusers.
 4. Anyone else: `AskScopeError` — access is opt-in, never accidental.
+
+A user whose Groups match **more than one** scope is refused with
+`AskScopeError` unless `ASK_AI["SCOPE_PRIORITY"]` decides. List scope names
+highest priority first; the earliest listed match wins:
+
+```python
+ASK_AI["SCOPE_PRIORITY"] = ["support", "customers"]
+```
+
+Every name must be a configured scope (checked at startup). Matches that are
+not listed never win over a listed one, and if no match is listed the
+request is refused rather than guessed.
 
 Requests through the API and widget always derive the scope from
 `request.user`; a `scope` key in the payload is ignored.

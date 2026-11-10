@@ -1,0 +1,1 @@
+A user whose Django Groups match more than one scope is no longer given the first scope alphabetically: the request is refused with `AskScopeError` unless the new `ASK_AI["SCOPE_PRIORITY"]` list (scope names, highest priority first, validated at startup) picks the winner. See docs/scopes.md.
