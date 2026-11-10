@@ -80,6 +80,12 @@ and every model reached through a relation hop (`customer__country` touches
 `AskPermissionError` (a subclass of `AskScopeError`) naming the models; the
 refusal is recorded in `AskLog`. Off by default; superusers pass.
 
+The same setting also filters what is shown before any query exists: models
+the user cannot view are left out of the scope's visible index, so their
+names, fields and relations never reach the LLM prompt, the capabilities
+payload (`topics`, suggestions) or a routing error. A user who can view none
+of the scope's models is refused at routing, before the LLM is called.
+
 ## Resolution order
 
 1. Explicit override (`scope="..."`) — only trusted surfaces (REPL, your code).

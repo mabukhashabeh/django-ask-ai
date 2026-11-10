@@ -107,8 +107,11 @@ def test_refusal_is_audited_with_missing_models(django_user_model, shop_data):
             result = Order.objects.ask("how many orders are there?", user=user)
     assert result.blocked
     log = AskLog.objects.get(pk=result.audit_id)
-    assert log.error_class == "AskPermissionError"
-    assert "testapp.Order" in log.error_detail
+    # Order is hidden from the user's schema, so the request is refused at
+    # routing, before the LLM sees any model (test_view_permission_schema.py).
+    # The executor-level AskPermissionError is covered by the tests above.
+    assert log.error_class == "AskRoutingError"
+    assert "testapp.Order" not in log.error_detail
 
 
 def test_superuser_passes(validator, django_user_model, shop_data):

@@ -29,10 +29,14 @@ class ResolvedScope:
     row_filter: Callable[[Any], Any] | None = None
     code_answers: bool = False
     description: str = ""
+    # set by resolve_scope_for_user when REQUIRE_VIEW_PERMISSION is on
+    permission_user: Any = field(default=None, repr=False, compare=False)
 
     # -- visibility ------------------------------------------------------
 
     def is_model_visible(self, info: ModelInfo) -> bool:
+        if not self._may_view(info):
+            return False
         if self.schema == "__all__":
             return True
         for entry in self.schema:
@@ -42,6 +46,18 @@ class ResolvedScope:
             elif info.app_label.lower() == entry.lower():
                 return True
         return False
+
+    def _may_view(self, info: ModelInfo) -> bool:
+        """Django's view permission, when REQUIRE_VIEW_PERMISSION applies.
+
+        A model the user may not view is left out of the index entirely, so
+        its name, fields and relations never reach the prompt, the
+        capabilities payload or an error message.
+        """
+        user = self.permission_user
+        if user is None:
+            return True
+        return bool(user.has_perm(f"{info.app_label}.view_{info.model_name.lower()}"))
 
     def visible_index(self) -> list[ModelInfo]:
         """Tier0 index filtered to this scope, with scope excludes applied.
@@ -168,6 +184,19 @@ def build_scope(name: str) -> ResolvedScope:
 
 
 def resolve_scope_for_user(user: Any, override: str | None = None) -> ResolvedScope:
+    """Resolve the user's scope (see _resolve_scope) and bind view permissions.
+
+    With ASK_AI["REQUIRE_VIEW_PERMISSION"] on, models the signed-in user has
+    no ``view_<model>`` permission for are dropped from the scope's visible
+    index, matching the check the executor makes before running a query.
+    """
+    scope = _resolve_scope(user, override)
+    if ask_settings.REQUIRE_VIEW_PERMISSION and getattr(user, "is_authenticated", False):
+        scope.permission_user = user
+    return scope
+
+
+def _resolve_scope(user: Any, override: str | None = None) -> ResolvedScope:
     """Resolve the scope from the user's Django Groups.
 
     Priority: explicit override (trusted surfaces only, e.g. REPL --scope) >
