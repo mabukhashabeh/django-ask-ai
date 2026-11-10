@@ -446,14 +446,18 @@ class QuerysetValidator:
                         aliases.add(kw.arg)
         return aliases
 
-    def execute(self, expr: str) -> Any:
-        """Validate then evaluate in a frozen, builtins-free namespace."""
+    def execute(self, expr: str, models: dict[str, Any] | None = None) -> Any:
+        """Validate then evaluate in a frozen, builtins-free namespace.
+
+        ``models`` optionally replaces what each allowed model name is bound
+        to (the executor binds row-filtered stand-ins); names are unchanged.
+        """
         tree = self.validate(expr)
         code = compile(tree, "<ask-ai>", "eval")
-        namespace = build_frozen_namespace(self.allowed_models)
+        namespace = build_frozen_namespace(models or self.allowed_models)
         return eval(code, {"__builtins__": {}}, namespace)  # noqa: S307 - gated by validator
 
-    def execute_value(self, expr: str) -> Any:
+    def execute_value(self, expr: str, models: dict[str, Any] | None = None) -> Any:
         """Evaluate an already-validated sub-expression in the sandbox.
 
         Used by the executor to run terminal-call arguments (e.g. ``Sum("total")``
@@ -469,7 +473,7 @@ class QuerysetValidator:
                     matched_pattern=type(node).__name__,
                 )
         code = compile(tree, "<ask-ai>", "eval")
-        namespace = build_frozen_namespace(self.allowed_models)
+        namespace = build_frozen_namespace(models or self.allowed_models)
         return eval(code, {"__builtins__": {}}, namespace)  # noqa: S307 - gated by validator
 
     # -- raw-string pass ---------------------------------------------------

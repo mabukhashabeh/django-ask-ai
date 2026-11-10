@@ -15,6 +15,7 @@ import ast
 from dataclasses import dataclass
 from typing import Any
 
+from django.core.exceptions import FieldError
 from django.db import models
 
 from ..conf import ask_settings
@@ -118,6 +119,45 @@ def _peel(tree: ast.Expression, source: str) -> _Peeled:
     return _Peeled(_unparse(node, source), slices, terminal_call, terminal_attr)
 
 
+class _RowFilteredModel:
+    """Stand-in for a model class in the sandbox namespace.
+
+    The validator only allows ``<Model>.objects`` on a model name, so this is
+    the whole surface: ``objects`` returns the row-filtered queryset. That
+    covers querysets nested in filter/exclude arguments (``pk__in=...``,
+    ``customer__in=...``), which compile to subqueries the outer row filter
+    never reaches.
+    """
+
+    def __init__(self, model: type, scope: ResolvedScope, user: Any) -> None:
+        self._model = model
+        self._scope = scope
+        self._user = user
+
+    @property
+    def objects(self) -> models.QuerySet:
+        try:
+            return self._scope.apply_row_filter(self._model._default_manager.all(), self._user)
+        except FieldError as exc:
+            # fail closed: never fall back to an unfiltered queryset
+            raise AskValidationError(
+                f"The row filter of your scope cannot be applied to {self._model.__name__}.",
+                matched_pattern="nested-queryset",
+            ) from exc
+
+
+def _row_filtered_models(
+    validator: QuerysetValidator, scope: ResolvedScope, user: Any
+) -> dict[str, Any] | None:
+    """Model names bound to row-filtered stand-ins, or None without a row filter."""
+    if scope.row_filter is None:
+        return None
+    return {
+        name: _RowFilteredModel(model, scope, user)
+        for name, model in validator.allowed_models.items()
+    }
+
+
 def run_queryset_expression(
     expr: str,
     validator: QuerysetValidator,
@@ -139,7 +179,9 @@ def run_queryset_expression(
     peeled = _peel(tree, expr)
     validated = expr
 
-    core = validator.execute(peeled.core_source)
+    # every <Model>.objects in the expression (root or nested) is row-filtered
+    scoped = _row_filtered_models(validator, scope, user)
+    core = validator.execute(peeled.core_source, scoped)
     if isinstance(core, models.Manager):
         core = core.all()
     if not isinstance(core, models.QuerySet):
@@ -173,9 +215,9 @@ def run_queryset_expression(
 
     # terminal scalar: evaluate call args in the sandbox, run under timeout
     call = peeled.terminal_call
-    args = [validator.execute_value(_unparse(a, expr)) for a in call.args]
+    args = [validator.execute_value(_unparse(a, expr), scoped) for a in call.args]
     kwargs = {
-        kw.arg: validator.execute_value(_unparse(kw.value, expr))
+        kw.arg: validator.execute_value(_unparse(kw.value, expr), scoped)
         for kw in call.keywords
         if kw.arg is not None
     }
