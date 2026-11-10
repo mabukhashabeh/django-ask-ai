@@ -108,6 +108,20 @@ class AskValidationError(AskError):
         super().__init__(message, **details)
 
 
+class AskWriteIntentError(AskValidationError):
+    """Recorded when a question asks to change data and is refused before the LLM."""
+
+    default_message = (
+        "I can only answer read-only questions. "
+        "Deletes, updates, and other writes are not allowed."
+    )
+
+    @property
+    def user_message(self) -> str:
+        # plain refusal; nothing internal to hide (the base class would)
+        return str(self)
+
+
 class AskCostError(AskError):
     """Raised when a query exceeds the configured cost gate."""
 

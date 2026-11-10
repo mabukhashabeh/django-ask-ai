@@ -108,8 +108,10 @@ class TestQuerysetExpr:
     def test_hostile_expression_blocked_and_audited(self, shop_data):
         from tests.testapp.models import Order
 
+        # read-phrased question so the regex write-intent check does not catch
+        # it first: the LLM's hostile expression must reach the AST validator
         with mock_llm(returns=[{"type": "queryset_expr", "value": "Order.objects.all().delete()"}]):
-            result = Order.objects.ask("delete everything")
+            result = Order.objects.ask("show me every order")
         assert result.blocked
         log = AskLog.objects.latest("created_at")
         assert log.blocked

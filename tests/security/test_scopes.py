@@ -160,4 +160,4 @@ class TestAuditOnBlock:
         assert AskLog.objects.count() == before + 1
         log = AskLog.objects.latest("created_at")
         assert log.blocked
-        assert log.error_class in {"AskValidationError", ""}
+        assert log.error_class in {"AskValidationError", "AskWriteIntentError"}

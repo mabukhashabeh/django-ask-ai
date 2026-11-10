@@ -1,0 +1,1 @@
+Write-intent refusals ("delete all orders", answered in code before any LLM call) are now audited with `error_class="AskWriteIntentError"` (a new subclass of `AskValidationError`) instead of an empty error class.

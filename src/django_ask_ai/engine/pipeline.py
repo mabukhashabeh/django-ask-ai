@@ -180,15 +180,26 @@ class Pipeline:
             from .intent import is_write_request
 
             if is_write_request(question) and instance is None:
+                from ..exceptions import AskWriteIntentError
+
+                refusal = AskWriteIntentError(matched_pattern="write_intent")
                 result.output_type = "refuse"
                 result.blocked = True
                 result.blocked_stage = "write_intent"
-                result.answer = (
-                    "I can only answer read-only questions. "
-                    "Deletes, updates, and other writes are not allowed."
-                )
+                result.answer = refusal.user_message
                 result.payload = None
                 result.library_source = "guardrail"
+                # audit the refusal like any other block (AskLog.error_class)
+                result.traces.append(
+                    StageTrace(
+                        stage="error",
+                        ok=False,
+                        detail={
+                            "error_class": type(refusal).__name__,
+                            "detail": "Write intent detected in the question.",
+                        },
+                    )
+                )
                 return self._finish(result, question, user, surface, started)
 
             # zero-token path: temporal day counts before metrics (so
