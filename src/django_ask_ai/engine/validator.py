@@ -83,7 +83,6 @@ ALLOWED_QS_METHODS = frozenset(
         "datetimes",
         "all",
         "none",
-        "using",
         "reverse",
     }
 )

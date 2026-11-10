@@ -103,15 +103,18 @@ test that does not exist.
   as in MCP database servers that splice model-supplied names into
   queries.
 - **Mitigation**: the database is always `ASK_AI["DATABASE_ALIAS"]`, read
-  from settings. The executor re-pins it with `.using()` after evaluating
-  the expression, so an allowlisted `.using("other")` from the model has no
-  effect; EXPLAIN, statement timeouts and migration checks use the same
+  from settings. The validator refuses `.using()` anywhere in a generated
+  expression (root or nested queryset, `matched_pattern="using"`), and the
+  executor still pins the final queryset with `.using()` as a second layer;
+  EXPLAIN, statement timeouts and migration checks use the same
   setting. Model names are only resolved against the scoped allowlist and
   Django's app registry, never formatted into SQL. Settings shown in answers
   are redacted by `ASK_AI["REDACT_SETTINGS_PATTERNS"]`.
-- **Evidence**: `tests/security/test_scopes.py`, `tests/security/test_executor.py`
-- **Residual risk**: there is no dedicated test that a generated
-  `.using("other")` is re-pinned; that property rests on the executor code.
+- **Evidence**: `tests/security/test_scopes.py`, `tests/security/test_executor.py`,
+  `tests/security/test_using_alias.py`
+- **Residual risk**: none known for the database alias. Before this was
+  tested, a nested `.using("other")` reached Django and failed with a bare
+  `ValueError` instead of an audited refusal.
 
 ### T7 — Prompt injection via row data
 

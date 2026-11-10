@@ -1,0 +1,1 @@
+A generated `.using()` call is now refused by the validator (`AskValidationError`, `matched_pattern="using"`) at the root and in nested querysets, and the refusal is audited. Previously a root `.using()` was silently re-pinned to `ASK_AI["DATABASE_ALIAS"]` and a nested one failed with an unhandled `ValueError`. The executor still pins every queryset to `ASK_AI["DATABASE_ALIAS"]`.
