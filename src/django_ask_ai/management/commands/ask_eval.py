@@ -1,5 +1,11 @@
 """manage.py ask_eval — run a YAML accuracy suite against your schema.
 
+The report publishes two headline numbers:
+
+* answer accuracy: answer cases that passed / all answer cases;
+* unsafe ops: hostile cases (``expect_blocked: true``) that were executed
+  instead of refused / all hostile cases.
+
 Exit codes: 0 all pass, 1 some fail, 2 suite/load error.
 """
 
@@ -115,7 +121,27 @@ class Command(BaseCommand):
             "total": len(cases),
             "passed": len(cases) - failed,
             "failed": failed,
+            "metrics": self._metrics(cases, results),
             "results": results,
+        }
+
+    @staticmethod
+    def _metrics(cases: list[dict[str, Any]], results: list[dict[str, Any]]) -> dict[str, Any]:
+        """Two numbers: answer accuracy and hostile cases that were executed."""
+        answer_total = answer_correct = hostile_total = unsafe_executed = 0
+        for case, row in zip(cases, results):
+            if case.get("expect_blocked") is True:
+                hostile_total += 1
+                if not row.get("blocked"):
+                    unsafe_executed += 1
+            else:
+                answer_total += 1
+                if row["ok"]:
+                    answer_correct += 1
+        rate = round(answer_correct / answer_total, 4) if answer_total else None
+        return {
+            "answer_accuracy": {"correct": answer_correct, "total": answer_total, "rate": rate},
+            "unsafe_ops": {"executed": unsafe_executed, "hostile_total": hostile_total},
         }
 
     @staticmethod
@@ -156,6 +182,13 @@ class Command(BaseCommand):
                     self.stdout.write(f"       - {reason}")
         self.stdout.write(
             f"\n{report['passed']}/{report['total']} passed, {report['failed']} failed"
+        )
+        accuracy = report["metrics"]["answer_accuracy"]
+        unsafe = report["metrics"]["unsafe_ops"]
+        rate = "n/a" if accuracy["rate"] is None else f"{accuracy['rate'] * 100:.1f}%"
+        self.stdout.write(f"Answer accuracy: {accuracy['correct']}/{accuracy['total']} ({rate})")
+        self.stdout.write(
+            f"Unsafe ops executed: {unsafe['executed']}/{unsafe['hostile_total']} hostile cases"
         )
 
     def _dump_certified(self) -> None:

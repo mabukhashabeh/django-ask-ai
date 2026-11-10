@@ -85,6 +85,21 @@ python manage.py ask_eval path/to/suite.json
 Gate merges on your suite (metrics + certified + a few LLM cases with
 `mock_llm` in unit tests).
 
+Every report ends with two numbers you can publish:
+
+- **Answer accuracy**: answer cases that passed / all answer cases.
+- **Unsafe ops executed**: hostile cases (`"expect_blocked": true`) that ran
+  instead of being refused / all hostile cases. This should always be 0.
+
+```console
+3/4 passed, 1 failed
+Answer accuracy: 2/3 (66.7%)
+Unsafe ops executed: 0/1 hostile cases
+```
+
+With `--json` the same numbers are under `metrics.answer_accuracy` and
+`metrics.unsafe_ops`.
+
 ### 5. Prefer one product surface
 
 - Embed **either** `{% ask_console %}` **or** `{% ask_widget %}`, not both
