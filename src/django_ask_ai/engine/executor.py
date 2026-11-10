@@ -21,6 +21,7 @@ from django.db import models
 from ..conf import ask_settings
 from ..context.scopes import ResolvedScope
 from ..exceptions import AskValidationError
+from .combinators import refuse_combined_under_row_filter
 from .guardrails import ExecutionResult, execute_queryset, gate_cost, statement_timeout
 from .permissions import check_view_permissions
 from .validator import QuerysetValidator
@@ -191,6 +192,7 @@ def run_queryset_expression(
             "Expression core did not produce a queryset.", matched_pattern="core"
         )
 
+    refuse_combined_under_row_filter(core, scope)
     queryset = scope.apply_row_filter(core, user)
     queryset = queryset.using(ask_settings.DATABASE_ALIAS)
 

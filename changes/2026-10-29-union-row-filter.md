@@ -1,0 +1,1 @@
+Under a scope with a `row_filter`, a generated `union()` is now refused with `AskValidationError` (`matched_pattern="union-row-filter"`), a plain message and an `AskLog` entry, instead of an unhandled `NotSupportedError`. Scopes without a row filter can still use `union()`.

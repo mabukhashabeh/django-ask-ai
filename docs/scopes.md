@@ -65,6 +65,11 @@ The filter wraps the queryset **before** any terminal method runs — a
 generated `Order.objects.count()` becomes
 `Order.objects.filter(customer__user=user).count()` at execution time.
 
+Django cannot filter a combined queryset, so under a scope with a
+`row_filter` a generated `union()` is refused with `AskValidationError`
+(`matched_pattern="union-row-filter"`) and audited like any other block.
+Scopes without a `row_filter` can still use `union()`.
+
 ## Django view permissions (opt-in)
 
 Set `ASK_AI["REQUIRE_VIEW_PERMISSION"] = True` to also require Django's
