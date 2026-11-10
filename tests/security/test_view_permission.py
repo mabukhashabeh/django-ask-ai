@@ -1,4 +1,4 @@
-"""Opt-in ASK_AI["REQUIRE_VIEW_PERMISSION"]: Django view permissions per model.
+"""ASK_AI["REQUIRE_VIEW_PERMISSION"] (on by default): Django view permissions per model.
 
 With the setting on, every model a generated expression touches (the root
 model, any nested queryset, and every model reached through a relation hop
@@ -49,10 +49,11 @@ def _run(expr, validator, user):
     return result.payload
 
 
-def test_off_by_default(validator, django_user_model, shop_data):
-    # no view permissions at all, setting not given: answered as before
+def test_opt_out_skips_the_check(validator, django_user_model, shop_data):
+    # no view permissions at all, setting explicitly False: answered as before
     user = _user_with(django_user_model)
-    assert _run("Order.objects.count()", validator, user) == 4
+    with override_settings(ASK_AI={**ON, "REQUIRE_VIEW_PERMISSION": False}):
+        assert _run("Order.objects.count()", validator, user) == 4
 
 
 def test_root_model_requires_view_permission(validator, django_user_model, shop_data):

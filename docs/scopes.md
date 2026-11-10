@@ -70,21 +70,27 @@ Django cannot filter a combined queryset, so under a scope with a
 (`matched_pattern="union-row-filter"`) and audited like any other block.
 Scopes without a `row_filter` can still use `union()`.
 
-## Django view permissions (opt-in)
+## Django view permissions (on by default)
 
-Set `ASK_AI["REQUIRE_VIEW_PERMISSION"] = True` to also require Django's
-`<app_label>.view_<model_name>` permission (`user.has_perm`) for every model a
+By default (`ASK_AI["REQUIRE_VIEW_PERMISSION"] = True`) django-ask-ai also
+requires Django's `<app_label>.view_<model_name>` permission (`user.has_perm`) for every model a
 generated query touches: the root model, any queryset nested in an argument,
 and every model reached through a relation hop (`customer__country` touches
 `Customer`). A missing permission refuses the question with
 `AskPermissionError` (a subclass of `AskScopeError`) naming the models; the
-refusal is recorded in `AskLog`. Off by default; superusers pass.
+refusal is recorded in `AskLog`. Superusers pass; calls without a user
+(trusted in-process code) are not checked.
 
 The same setting also filters what is shown before any query exists: models
 the user cannot view are left out of the scope's visible index, so their
 names, fields and relations never reach the LLM prompt, the capabilities
 payload (`topics`, suggestions) or a routing error. A user who can view none
 of the scope's models is refused at routing, before the LLM is called.
+
+**Upgrading from 0.1.x:** the setting used to be off. Give each scope's Group
+the view permissions its users need (Django admin → Groups, or
+`group.permissions.add(...)`), or keep the old behaviour with
+`ASK_AI["REQUIRE_VIEW_PERMISSION"] = False`.
 
 ## Resolution order
 

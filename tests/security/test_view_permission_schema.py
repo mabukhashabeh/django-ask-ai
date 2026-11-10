@@ -33,9 +33,10 @@ def _topics(user):
     return {t["model"] for t in build_capabilities(user)["topics"]}
 
 
-def test_off_by_default_topics_follow_scope_only(django_user_model):
+def test_opt_out_topics_follow_scope_only(django_user_model):
     user = _support_user(django_user_model)
-    assert _topics(user) == SUPPORT_MODELS
+    with override_settings(ASK_AI={**ON, "REQUIRE_VIEW_PERMISSION": False}):
+        assert _topics(user) == SUPPORT_MODELS
 
 
 def test_topics_hide_models_without_view_permission(django_user_model):

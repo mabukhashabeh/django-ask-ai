@@ -1,6 +1,6 @@
-"""Opt-in Django view permissions for generated expressions.
+"""Django view permissions for generated expressions (on by default).
 
-With ``ASK_AI["REQUIRE_VIEW_PERMISSION"] = True`` the user needs
+With ``ASK_AI["REQUIRE_VIEW_PERMISSION"] = True`` (the default) the user needs
 ``<app_label>.view_<model_name>`` for every model an expression touches:
 
 * each ``<Model>.objects`` root, including querysets nested in arguments;

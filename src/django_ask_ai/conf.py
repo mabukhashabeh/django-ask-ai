@@ -54,9 +54,10 @@ DEFAULTS: dict[str, Any] = {
     "SCOPES": {
         "default": {"schema": "__all__", "data": "full", "code_answers": True},
     },
-    # Opt-in: also require Django's "<app>.view_<model>" permission for every
-    # model a generated query touches (roots, nested querysets, relation hops).
-    "REQUIRE_VIEW_PERMISSION": False,
+    # On by default: require Django's "<app>.view_<model>" permission for every
+    # model a generated query touches (roots, nested querysets, relation hops)
+    # and hide models the user cannot view from the schema. Set False to opt out.
+    "REQUIRE_VIEW_PERMISSION": True,
     # Scope names, highest priority first: picks the scope for a user whose
     # Groups match several scopes. Without it such a user is refused.
     "SCOPE_PRIORITY": [],

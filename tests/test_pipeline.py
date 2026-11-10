@@ -273,8 +273,11 @@ class TestAggregatesOnlyScope:
     def test_rows_collapse_to_count(self, shop_data, django_user_model):
         from django.contrib.auth.models import Group
 
+        from tests.conftest import grant_testapp_view_permissions
+
         user = django_user_model.objects.create_user("onboard", password="pw")
         group, _ = Group.objects.get_or_create(name="onboarding")
+        grant_testapp_view_permissions(group)
         user.groups.add(group)
 
         with mock_llm(

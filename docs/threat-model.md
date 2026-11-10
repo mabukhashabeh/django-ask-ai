@@ -65,12 +65,13 @@ test that does not exist.
 - **Threat**: scopes decide visibility per Group, but a user in a scope's
   Group could read a model without holding Django's `view_<model>`
   permission for it.
-- **Mitigation**: with `ASK_AI["REQUIRE_VIEW_PERMISSION"]` on, every model
+- **Mitigation**: with `ASK_AI["REQUIRE_VIEW_PERMISSION"]` on (the default), every model
   an expression touches (root, nested queryset, relation hop) needs
   `user.has_perm("<app>.view_<model>")`; otherwise `AskPermissionError`
   names the missing models and the refusal is audited.
-- **Evidence**: `tests/security/test_view_permission.py`
-- **Residual risk**: the setting is off by default for compatibility. Object-
+- **Evidence**: `tests/security/test_view_permission.py`,
+  `tests/security/test_view_permission_default.py`
+- **Residual risk**: a project can still opt out with `False`. Object-
   level permissions (per row) are not consulted; use a `row_filter`.
 
 ### T4 — Ambiguous scope for multi-group users
