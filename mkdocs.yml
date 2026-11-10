@@ -13,6 +13,7 @@ nav:
   - Production: production.md
   - Scopes (Group cookbook): scopes.md
   - Security: security-model.md
+  - Threat model: threat-model.md
   - Providers: providers.md
   - Guardrails: guardrails.md
   - Business context: business-context.md
