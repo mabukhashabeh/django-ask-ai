@@ -86,7 +86,7 @@ def explain_record(
 
     try:
         resolved = resolve_scope_for_user(user)
-        excluded = resolved.excluded_field_names()
+        excluded = resolved.output_hidden_field_names()
     except Exception:  # noqa: BLE001
         excluded = set()
 

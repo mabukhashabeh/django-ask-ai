@@ -80,7 +80,16 @@ VALID_DATA_MODES = {"full", "aggregates_only"}
 VALID_ROUTERS = {"auto", "ai", "lexical", "embeddings"}
 
 _BACKEND_KEYS = {"PROVIDER", "MODEL", "API_KEY", "BASE_URL", "OPTIONS"}
-_SCOPE_KEYS = {"schema", "data", "exclude", "row_filter", "code_answers", "description"}
+_SCOPE_KEYS = {
+    "schema",
+    "data",
+    "exclude",
+    "row_filter",
+    "code_answers",
+    "description",
+    "condition_only",
+    "aggregate_only",
+}
 
 
 def _suggest(key: str, valid: set[str] | list[str]) -> str:
@@ -210,6 +219,7 @@ class AskAISettings:
                     f'ASK_AI["SCOPES"][{name!r}]["row_filter"] must be a dotted-path '
                     "string or a callable(user) -> Q/dict."
                 )
+            self._validate_field_policies(name, scope)
         priority = self._merged()["SCOPE_PRIORITY"]
         if not isinstance(priority, (list, tuple)) or not all(isinstance(n, str) for n in priority):
             raise AskConfigError('ASK_AI["SCOPE_PRIORITY"] must be a list of scope names.')
@@ -219,6 +229,26 @@ class AskAISettings:
                     f'ASK_AI["SCOPE_PRIORITY"] references unknown scope {name!r}.'
                     f"{_suggest(name, set(scopes))}"
                 )
+
+    @staticmethod
+    def _validate_field_policies(name: str, scope: dict[str, Any]) -> None:
+        finals: dict[str, set[str]] = {}
+        for key in ("condition_only", "aggregate_only"):
+            entries = scope.get(key, [])
+            if not isinstance(entries, (list, tuple)) or not all(
+                isinstance(e, str) and e for e in entries
+            ):
+                raise AskConfigError(
+                    f'ASK_AI["SCOPES"][{name!r}][{key!r}] must be a list of field '
+                    'names or paths, e.g. ["salary"] or ["employee__salary"].'
+                )
+            finals[key] = {e.split("__")[-1] for e in entries}
+        both = finals["condition_only"] & finals["aggregate_only"]
+        if both:
+            raise AskConfigError(
+                f'ASK_AI["SCOPES"][{name!r}]: {sorted(both)} listed in both '
+                '"condition_only" and "aggregate_only"; pick one policy per field.'
+            )
 
     def _validate_numbers(self) -> None:
         merged = self._merged()

@@ -232,6 +232,14 @@ _PATH_STR_METHODS = frozenset(
         "latest",
     }
 )
+# field-policy contexts (see QuerysetValidator._check_field_policies)
+_CTX_OTHER = "other"
+_CTX_CONDITION = "condition"
+_CTX_AGGREGATE_CALL = "aggregate-call"
+_CTX_AGGREGATE = "aggregate"
+# aggregates that never return one row's own value (Min/Max do)
+_POLICY_AGGREGATES = frozenset({"Count", "Sum", "Avg", "StdDev", "Variance"})
+
 _PATH_CALLABLES = frozenset(
     {
         "Q",
@@ -384,15 +392,24 @@ class QuerysetValidator:
     ``allowed_paths`` is the set of permitted lookup path prefixes for those
     models (own fields plus pathfinder-approved relation paths), with excluded
     and PII fields already removed.
+
+    ``condition_only`` and ``aggregate_only`` are field names with a usage
+    policy (see ``_check_field_policies``); a path touching such a field
+    anywhere along it is subject to the policy.
     """
 
     def __init__(
         self,
         allowed_models: dict[str, type],
         allowed_paths: Iterable[str],
+        *,
+        condition_only: Iterable[str] = (),
+        aggregate_only: Iterable[str] = (),
     ) -> None:
         self.allowed_models = dict(allowed_models)
         self.allowed_paths = set(allowed_paths) | {"pk", "id"}
+        self.condition_only = frozenset(condition_only)
+        self.aggregate_only = frozenset(aggregate_only)
         self._aliases: set[str] = set()
 
     # -- public API ------------------------------------------------------
@@ -428,6 +445,8 @@ class QuerysetValidator:
         self._aliases = self._collect_aliases(tree.body)
         self._check_root(tree.body)
         self._walk(tree.body)
+        if self.condition_only or self.aggregate_only:
+            self._check_field_policies(tree.body, _CTX_OTHER)
         return tree
 
     @staticmethod
@@ -717,4 +736,97 @@ class QuerysetValidator:
         if base not in self.allowed_paths and base not in self._aliases:
             raise AskValidationError(
                 f"Lookup path {base!r} is outside your scope.", matched_pattern=base
+            )
+
+    # -- per-field usage policies ----------------------------------------------
+
+    def _check_field_policies(self, node: ast.AST, ctx: str) -> None:
+        """Check where condition-only / aggregate-only fields are referenced.
+
+        Walks the tree top-down carrying a context: ``condition`` inside
+        filter()/exclude()/Q(), ``aggregate`` inside a Count/Sum/Avg/StdDev/
+        Variance call that is itself inside ``.aggregate()``, ``other``
+        everywhere else (values, order_by, annotate, Min/Max, ...).
+
+        - condition-only fields are allowed only in ``condition`` context;
+        - aggregate-only fields are allowed only in ``aggregate`` context.
+
+        Only lookup-path positions are checked (keyword names of filter/
+        exclude/Q and string arguments of path methods and helpers), never
+        plain string values such as ``status="total"``.
+        """
+        if isinstance(node, ast.Call):
+            self._check_policy_call(node, ctx)
+            return
+        for child in ast.iter_child_nodes(node):
+            self._check_field_policies(child, ctx)
+
+    def _check_policy_call(self, node: ast.Call, ctx: str) -> None:
+        func = node.func
+        if isinstance(func, ast.Attribute):
+            # the receiver (the queryset chain to the left) keeps the outer context
+            self._check_field_policies(func.value, ctx)
+            method = func.attr
+            if method in _PATH_KWARG_METHODS:
+                inner = _CTX_CONDITION
+                for kw in node.keywords:
+                    if kw.arg is not None:
+                        self._require_policy(kw.arg, inner)
+            elif method == "aggregate":
+                inner = _CTX_AGGREGATE_CALL
+            else:
+                inner = _CTX_OTHER
+                if method in _PATH_STR_METHODS:
+                    self._policy_path_args(node, inner)
+        elif isinstance(func, ast.Name):
+            name = func.id
+            if name == "Q":
+                inner = _CTX_CONDITION
+                for kw in node.keywords:
+                    if kw.arg is not None:
+                        self._require_policy(kw.arg, inner)
+            elif name in _POLICY_AGGREGATES and ctx in (_CTX_AGGREGATE_CALL, _CTX_AGGREGATE):
+                inner = _CTX_AGGREGATE
+            elif ctx == _CTX_CONDITION:
+                inner = _CTX_CONDITION
+            elif ctx == _CTX_AGGREGATE and name not in _PATH_CALLABLES - {"F"}:
+                # arithmetic helpers / F() inside Sum(...) stay aggregated
+                inner = _CTX_AGGREGATE
+            else:
+                inner = _CTX_OTHER
+            if name in _PATH_CALLABLES and name != "Q":
+                self._policy_path_args(node, inner)
+        else:  # pragma: no cover - rejected earlier by _check_call
+            inner = _CTX_OTHER
+        for arg in node.args:
+            self._check_field_policies(arg, inner)
+        for kw in node.keywords:
+            # filter=Q(...) inside an aggregate is a condition on rows
+            self._check_field_policies(kw.value, inner)
+
+    def _policy_path_args(self, node: ast.Call, ctx: str) -> None:
+        for arg in node.args:
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                value = arg.value.lstrip("-")
+                if value not in self._NON_PATH_LITERALS:
+                    self._require_policy(value, ctx)
+
+    def _require_policy(self, path: str, ctx: str) -> None:
+        segments = set(path.split("__"))
+        hit = segments & self.condition_only
+        if hit and ctx != _CTX_CONDITION:
+            field_name = min(hit)
+            raise AskValidationError(
+                f"Field {field_name!r} is condition-only: it may be used in "
+                "filter()/exclude()/Q() but its values are never returned, "
+                "ordered on or aggregated.",
+                matched_pattern="condition-only",
+            )
+        hit = segments & self.aggregate_only
+        if hit and ctx != _CTX_AGGREGATE:
+            field_name = min(hit)
+            raise AskValidationError(
+                f"Field {field_name!r} is aggregate-only: it may be used only "
+                "inside Count/Sum/Avg/StdDev/Variance in .aggregate().",
+                matched_pattern="aggregate-only",
             )

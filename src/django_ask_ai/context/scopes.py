@@ -26,6 +26,9 @@ class ResolvedScope:
     schema: Any  # "__all__" or list of "app_label" / "app_label.ModelName"
     data_mode: str = "full"
     exclude_paths: set[str] = field(default_factory=set)
+    # fields usable only in conditions / only inside safe aggregates
+    condition_only_paths: set[str] = field(default_factory=set)
+    aggregate_only_paths: set[str] = field(default_factory=set)
     row_filter: Callable[[Any], Any] | None = None
     code_answers: bool = False
     description: str = ""
@@ -132,6 +135,45 @@ class ResolvedScope:
     def excluded_field_names(self) -> set[str]:
         return {p.split("__")[-1] for p in self.exclude_paths}
 
+    # -- per-field usage policies -------------------------------------------
+    # Like ``exclude``, entries are field names or paths; the final segment
+    # applies on every model. Policy fields stay visible to the model (it
+    # needs their names to filter or aggregate) but are never returned.
+
+    def condition_only_field_names(self) -> set[str]:
+        return {p.split("__")[-1] for p in self.condition_only_paths}
+
+    def aggregate_only_field_names(self) -> set[str]:
+        return {p.split("__")[-1] for p in self.aggregate_only_paths}
+
+    def output_hidden_field_names(self) -> set[str]:
+        """Fields stripped from any returned row or record."""
+        return (
+            self.excluded_field_names()
+            | self.condition_only_field_names()
+            | self.aggregate_only_field_names()
+        )
+
+    def field_policy_note(self) -> str:
+        """Prompt note telling the model the policy (the validator enforces it)."""
+        lines = []
+        cond = sorted(self.condition_only_field_names())
+        agg = sorted(self.aggregate_only_field_names())
+        if cond:
+            lines.append(
+                "Condition-only fields (use only inside filter()/exclude()/Q(), "
+                "never in values, order_by, annotate or aggregates): " + ", ".join(cond)
+            )
+        if agg:
+            lines.append(
+                "Aggregate-only fields (use only as Count/Sum/Avg/StdDev/Variance "
+                "inside .aggregate(), never filter, return, order or Min/Max them): "
+                + ", ".join(agg)
+            )
+        if not lines:
+            return ""
+        return "Field policy:\n" + "\n".join(lines)
+
     # -- row filtering -----------------------------------------------------
 
     def apply_row_filter(self, queryset: QuerySet, user: Any) -> QuerySet:
@@ -177,6 +219,8 @@ def build_scope(name: str) -> ResolvedScope:
         schema=cfg.get("schema", "__all__"),
         data_mode=cfg.get("data", "full"),
         exclude_paths=set(cfg.get("exclude", []) or []),
+        condition_only_paths=set(cfg.get("condition_only", []) or []),
+        aggregate_only_paths=set(cfg.get("aggregate_only", []) or []),
         row_filter=_load_row_filter(cfg.get("row_filter"), name),
         code_answers=bool(cfg.get("code_answers", False)),
         description=str(cfg.get("description", "")),

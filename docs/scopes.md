@@ -70,6 +70,39 @@ Django cannot filter a combined queryset, so under a scope with a
 (`matched_pattern="union-row-filter"`) and audited like any other block.
 Scopes without a `row_filter` can still use `union()`.
 
+## Field usage policies: `condition_only` and `aggregate_only`
+
+Some fields should help answer a question without ever being shown. Two
+optional scope keys say how a field may be *used*; like `exclude`, entries
+are field names or `relation__field` paths, and the final segment applies on
+every model.
+
+```python
+"hr_analysts": {
+    "schema": ["hr.Employee"],
+    "condition_only": ["date_of_birth"],   # "employees born before 1980"
+    "aggregate_only": ["salary"],          # "average salary per team"
+},
+```
+
+| Policy | Allowed | Refused |
+| --- | --- | --- |
+| `condition_only` | lookups in `filter()`, `exclude()`, `Q()` (and `F()` inside them) | `values`, `values_list`, `order_by`, `only`/`defer`, `annotate`, any aggregate, `latest`/`earliest` |
+| `aggregate_only` | `Count`, `Sum`, `Avg`, `StdDev`, `Variance` inside `.aggregate()` | filtering on it, returning it, ordering on it, `annotate` (per-row or per-group sums), `Min`/`Max` (they return one row's real value) |
+
+Both are enforced by the AST validator after generation, so they hold no
+matter what the model writes; refusals are audited like any other blocked
+expression (`error_class="AskValidationError"`, pattern `condition-only` /
+`aggregate-only`). Policy fields are also stripped from every returned row
+and record. The model is told the policy in its prompt so it can plan, but
+the prompt is not what enforces it.
+
+Known limit: an aggregate over a very small group can still reveal one value
+(for example `filter(name="Alice").aggregate(Sum("salary"))` when Alice's
+name is not condition-only). Pair `aggregate_only` with a `row_filter`, or
+make identifying fields condition-only as well, until a minimum group size is
+enforced.
+
 ## Django view permissions (on by default)
 
 By default (`ASK_AI["REQUIRE_VIEW_PERMISSION"] = True`) django-ask-ai also

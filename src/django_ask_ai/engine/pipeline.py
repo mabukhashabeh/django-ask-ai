@@ -925,6 +925,9 @@ class Pipeline:
             if join_lines
             else "This question should be answerable from a single model."
         )
+        policy_note = resolved.field_policy_note()
+        if policy_note:
+            join_note = f"{join_note}\n{policy_note}"
         return allowed_models, allowed_paths, join_note
 
     # -- stage 4: translate --------------------------------------------------
@@ -1146,7 +1149,12 @@ class Pipeline:
         from ..introspect.schema import get_excluded_fields
         from .executor import run_queryset_expression
 
-        validator = QuerysetValidator(allowed_models, allowed_paths)
+        validator = QuerysetValidator(
+            allowed_models,
+            allowed_paths,
+            condition_only=resolved.condition_only_field_names(),
+            aggregate_only=resolved.aggregate_only_field_names(),
+        )
         expr_value = self._anchor_dangling_chain(output.value, model, allowed_models)
         result.generated_expression = expr_value
         try:
@@ -1173,7 +1181,7 @@ class Pipeline:
             expr_value = fixed
             result.generated_expression = expr_value
 
-        excluded = resolved.excluded_field_names()
+        excluded = resolved.output_hidden_field_names()
         for model_cls in allowed_models.values():
             excluded |= get_excluded_fields(model_cls)
 
@@ -1499,7 +1507,7 @@ def _render_instance_context(instance: Any, resolved: ResolvedScope) -> str:
     """The single row-value exception: one PII-stripped record for ask_about."""
     from ..introspect.schema import get_excluded_fields
 
-    excluded = get_excluded_fields(type(instance)) | resolved.excluded_field_names()
+    excluded = get_excluded_fields(type(instance)) | resolved.output_hidden_field_names()
     values = []
     for f in instance._meta.concrete_fields:
         if f.name in excluded:
