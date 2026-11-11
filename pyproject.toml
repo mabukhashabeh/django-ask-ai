@@ -57,6 +57,7 @@ cohere = ["cohere>=5.0"]
 bedrock = ["boto3>=1.34"]
 drf = ["djangorestframework>=3.14"]
 celery = ["celery>=5.3"]
+mcp = ["mcp>=1.10"]
 all = [
     "openai>=1.30",
     "anthropic>=0.30",

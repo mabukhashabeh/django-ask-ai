@@ -146,7 +146,8 @@ Day questions (`how many orders today`) use the model’s date field
 
 - Ambiguous free-form without metrics can still mis-route — **metrics fix demos**.
 - Embeddings router is optional; lexical + AI route is the default path.
-- MCP is a **client** to your gateway (read-only tools); not an MCP server yet.
+- MCP: a **client** to your gateway for knowledge (read-only tools), and an
+  MCP **server** (`manage.py ask_mcp`) that runs `ask` as one Django user — see [MCP server](mcp.md).
 - Never promise “answers anything” without a host eval suite.
 
 ## Production-grade bar (any Django project)

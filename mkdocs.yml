@@ -18,6 +18,7 @@ nav:
   - Guardrails: guardrails.md
   - Business context: business-context.md
   - Surfaces: surfaces.md
+  - MCP server: mcp.md
   - Cookbook: cookbook.md
   - Compatibility: compat.md
   - Market: market.md
