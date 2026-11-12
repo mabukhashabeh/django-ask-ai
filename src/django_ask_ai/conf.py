@@ -89,6 +89,7 @@ _SCOPE_KEYS = {
     "description",
     "condition_only",
     "aggregate_only",
+    "min_group_size",
 }
 
 
@@ -243,6 +244,12 @@ class AskAISettings:
                     'names or paths, e.g. ["salary"] or ["employee__salary"].'
                 )
             finals[key] = {e.split("__")[-1] for e in entries}
+        size = scope.get("min_group_size", 3)
+        if isinstance(size, bool) or not isinstance(size, int) or size < 1:
+            raise AskConfigError(
+                f'ASK_AI["SCOPES"][{name!r}]["min_group_size"] must be an integer >= 1 '
+                "(1 turns the check off)."
+            )
         both = finals["condition_only"] & finals["aggregate_only"]
         if both:
             raise AskConfigError(

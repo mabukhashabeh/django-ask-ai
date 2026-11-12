@@ -97,11 +97,33 @@ expression (`error_class="AskValidationError"`, pattern `condition-only` /
 and record. The model is told the policy in its prompt so it can plan, but
 the prompt is not what enforces it.
 
-Known limit: an aggregate over a very small group can still reveal one value
-(for example `filter(name="Alice").aggregate(Sum("salary"))` when Alice's
-name is not condition-only). Pair `aggregate_only` with a `row_filter`, or
-make identifying fields condition-only as well, until a minimum group size is
-enforced.
+### Minimum group size
+
+An aggregate over one row is that row's value:
+`filter(name="Alice").aggregate(Sum("salary"))` is Alice's salary. So before
+a final `.aggregate()` that uses an aggregate-only field runs, django-ask-ai
+counts how many non-null values each such aggregate would combine, on the
+same row-filtered queryset and honouring the aggregate's own `filter=` and
+`distinct=`. If any group has fewer than `min_group_size` values (default
+`3`), the question is refused (`AskValidationError`, pattern
+`min-group-size`, audited). An empty group is allowed: its aggregate is
+`None`. Aggregate-only fields inside any other `.aggregate()` (for example
+one nested in a filter value) are refused, because that one would run before
+the check.
+
+```python
+"hr_analysts": {
+    "schema": ["hr.Employee"],
+    "aggregate_only": ["salary"],
+    "min_group_size": 5,   # 1 turns the check off
+},
+```
+
+Known limit: a minimum group size does not stop differencing. The sum over a
+team and the sum over the same team without one person are both large
+groups, and their difference is that person's value. Make identifying fields
+condition-only, keep `min_group_size` well above 1 for sensitive fields, and
+review `AskLog` for repeated near-identical aggregates.
 
 ## Django view permissions (on by default)
 

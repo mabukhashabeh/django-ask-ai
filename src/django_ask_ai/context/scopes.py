@@ -20,6 +20,9 @@ from ..exceptions import AskConfigError, AskScopeError
 from ..introspect.schema import ModelInfo, build_tier0_index
 
 
+DEFAULT_MIN_GROUP_SIZE = 3
+
+
 @dataclass
 class ResolvedScope:
     name: str
@@ -29,6 +32,8 @@ class ResolvedScope:
     # fields usable only in conditions / only inside safe aggregates
     condition_only_paths: set[str] = field(default_factory=set)
     aggregate_only_paths: set[str] = field(default_factory=set)
+    # fewest values an aggregate over an aggregate-only field may combine
+    min_group_size: int = DEFAULT_MIN_GROUP_SIZE
     row_filter: Callable[[Any], Any] | None = None
     code_answers: bool = False
     description: str = ""
@@ -170,6 +175,11 @@ class ResolvedScope:
                 "inside .aggregate(), never filter, return, order or Min/Max them): "
                 + ", ".join(agg)
             )
+            if self.min_group_size > 1:
+                lines.append(
+                    "Aggregates over aggregate-only fields must combine at least "
+                    f"{self.min_group_size} values; ask about groups, not individuals."
+                )
         if not lines:
             return ""
         return "Field policy:\n" + "\n".join(lines)
@@ -221,6 +231,7 @@ def build_scope(name: str) -> ResolvedScope:
         exclude_paths=set(cfg.get("exclude", []) or []),
         condition_only_paths=set(cfg.get("condition_only", []) or []),
         aggregate_only_paths=set(cfg.get("aggregate_only", []) or []),
+        min_group_size=int(cfg.get("min_group_size", DEFAULT_MIN_GROUP_SIZE)),
         row_filter=_load_row_filter(cfg.get("row_filter"), name),
         code_answers=bool(cfg.get("code_answers", False)),
         description=str(cfg.get("description", "")),

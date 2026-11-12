@@ -22,6 +22,7 @@ from ..conf import ask_settings
 from ..context.scopes import ResolvedScope
 from ..exceptions import AskValidationError
 from .combinators import refuse_combined_under_row_filter
+from .group_size import enforce_min_group_size, refuse_nested_policy_aggregates
 from .guardrails import ExecutionResult, execute_queryset, gate_cost, statement_timeout
 from .permissions import check_view_permissions
 from .validator import QuerysetValidator
@@ -180,6 +181,7 @@ def run_queryset_expression(
     tree = validator.validate(expr)
     check_view_permissions(tree, validator.allowed_models, user)
     peeled = _peel(tree, expr)
+    refuse_nested_policy_aggregates(tree, peeled.terminal_call, scope)
     validated = expr
 
     # every <Model>.objects in the expression (root or nested) is row-filtered
@@ -225,6 +227,8 @@ def run_queryset_expression(
         for kw in call.keywords
         if kw.arg is not None
     }
+    if peeled.terminal_attr == "aggregate":
+        enforce_min_group_size(queryset, args, kwargs, scope)
     method = getattr(queryset, peeled.terminal_attr)
     with statement_timeout():
         value = method(*args, **kwargs)
