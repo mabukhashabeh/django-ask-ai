@@ -70,9 +70,12 @@ test that does not exist.
   `user.has_perm("<app>.view_<model>")`; otherwise `AskPermissionError`
   names the missing models and the refusal is audited.
 - **Evidence**: `tests/security/test_view_permission.py`,
-  `tests/security/test_view_permission_default.py`
+  `tests/security/test_view_permission_default.py`,
+  `tests/security/test_object_permissions.py`
 - **Residual risk**: a project can still opt out with `False`. Object-
-  level permissions (per row) are not consulted; use a `row_filter`.
+  level permissions (per row) apply only to models listed in
+  `ASK_AI["OBJECT_PERMISSIONS"]`; joins into those models are refused
+  rather than filtered.
 
 ### T4 — Ambiguous scope for multi-group users
 

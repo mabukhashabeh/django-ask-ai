@@ -24,6 +24,7 @@ from ..exceptions import AskValidationError
 from .combinators import refuse_combined_under_row_filter
 from .group_size import enforce_min_group_size, refuse_nested_policy_aggregates
 from .guardrails import ExecutionResult, execute_queryset, gate_cost, statement_timeout
+from .object_permissions import apply_object_filter, is_active, refuse_guarded_joins
 from .permissions import check_view_permissions
 from .validator import QuerysetValidator
 
@@ -129,7 +130,8 @@ class _RowFilteredModel:
     the whole surface: ``objects`` returns the row-filtered queryset. That
     covers querysets nested in filter/exclude arguments (``pk__in=...``,
     ``customer__in=...``), which compile to subqueries the outer row filter
-    never reaches.
+    never reaches. Models listed under ``ASK_AI["OBJECT_PERMISSIONS"]`` are
+    also passed through the project's object-permission filter here.
     """
 
     def __init__(self, model: type, scope: ResolvedScope, user: Any) -> None:
@@ -140,20 +142,21 @@ class _RowFilteredModel:
     @property
     def objects(self) -> models.QuerySet:
         try:
-            return self._scope.apply_row_filter(self._model._default_manager.all(), self._user)
+            queryset = self._scope.apply_row_filter(self._model._default_manager.all(), self._user)
         except FieldError as exc:
             # fail closed: never fall back to an unfiltered queryset
             raise AskValidationError(
                 f"The row filter of your scope cannot be applied to {self._model.__name__}.",
                 matched_pattern="nested-queryset",
             ) from exc
+        return apply_object_filter(queryset, self._user)
 
 
 def _row_filtered_models(
     validator: QuerysetValidator, scope: ResolvedScope, user: Any
 ) -> dict[str, Any] | None:
-    """Model names bound to row-filtered stand-ins, or None without a row filter."""
-    if scope.row_filter is None:
+    """Model names bound to filtered stand-ins, or None when nothing filters rows."""
+    if scope.row_filter is None and not is_active(user):
         return None
     return {
         name: _RowFilteredModel(model, scope, user)
@@ -180,6 +183,7 @@ def run_queryset_expression(
     expr = normalize_expression(expr, validator.allowed_models)
     tree = validator.validate(expr)
     check_view_permissions(tree, validator.allowed_models, user)
+    refuse_guarded_joins(tree, validator.allowed_models, user)
     peeled = _peel(tree, expr)
     refuse_nested_policy_aggregates(tree, peeled.terminal_call, scope)
     validated = expr

@@ -147,6 +147,51 @@ the view permissions its users need (Django admin → Groups, or
 `group.permissions.add(...)`), or keep the old behaviour with
 `ASK_AI["REQUIRE_VIEW_PERMISSION"] = False`.
 
+## Object permissions: which rows (opt-in)
+
+View permissions decide whether a user may read a model at all. Object
+permissions decide *which rows*, and most projects already have that logic:
+django-guardian grants, a manager method, a `django-rules` predicate written as
+a queryset filter. `ASK_AI["OBJECT_PERMISSIONS"]` reuses it instead of
+describing it again in a scope:
+
+```python
+ASK_AI = {
+    # ...
+    "OBJECT_PERMISSIONS": {
+        "models": ["shop.Customer", "shop.Project"],
+        # any callable (user, queryset) -> queryset of the rows the user may see
+        "filter": "django_ask_ai.object_permissions.guardian_filter",
+    },
+}
+```
+
+- Every `<Model>.objects` of a listed model, at the root or nested in an
+  argument, goes through the filter before it is used. Counts, aggregates
+  and rows only see what the filter returns.
+- A lookup path that joins into a listed model from another model
+  (`Order.objects.filter(customer__country="JO")`,
+  `Customer.objects.filter(orders__status="paid")`, `Count("orders")`) is
+  refused with `AskValidationError` (pattern `object-permission-join`) and
+  audited: a join reads the related rows without going through the filter.
+  Only the foreign-key column on the current row is allowed (`customer`,
+  `customer__in`, `customer__isnull`, `customer__pk`). Questions about the
+  related rows can use a nested queryset,
+  `customer__in=Customer.objects.filter(country="JO")`, which is filtered.
+- The filter must return a queryset of the model it was given; anything else
+  raises `AskConfigError`. Calls without a user are not filtered.
+- `guardian_filter` calls django-guardian's `get_objects_for_user` with
+  `<app>.view_<model>`; a user with the model-wide permission sees every row.
+  Install it with `pip install "django-ask-ai[guardian]"`.
+- `django-rules` predicates run on one object at a time and cannot be turned
+  into SQL automatically, so write the same rule as a queryset filter and
+  point `"filter"` at it.
+
+Limits: the join check follows each lookup path from every root model in the
+expression, so a path that is safe for one root but joins into a listed model
+from another is refused (fail closed). Object permissions apply to querysets
+only; they do not change which models or fields appear in the prompt.
+
 ## Resolution order
 
 1. Explicit override (`scope="..."`) — only trusted surfaces (REPL, your code).

@@ -61,6 +61,11 @@ DEFAULTS: dict[str, Any] = {
     # Scope names, highest priority first: picks the scope for a user whose
     # Groups match several scopes. Without it such a user is refused.
     "SCOPE_PRIORITY": [],
+    # Per-object visibility from the project's own rules (off when empty):
+    # {"models": ["app.Model", ...], "filter": "dotted.path.to.callable"}.
+    # The callable takes (user, queryset) and returns the rows that user may
+    # see, e.g. "django_ask_ai.object_permissions.guardian_filter".
+    "OBJECT_PERMISSIONS": {},
     # audit & privacy
     "AUDIT": True,
     "AUDIT_STORE_PROMPTS": False,
@@ -148,6 +153,7 @@ class AskAISettings:
         self._validate_router()
         if not isinstance(self._merged()["REQUIRE_VIEW_PERMISSION"], bool):
             raise AskConfigError('ASK_AI["REQUIRE_VIEW_PERMISSION"] must be True or False.')
+        self._validate_object_permissions()
 
     def _validate_backends(self) -> None:
         backends = self._merged()["BACKENDS"]
@@ -279,6 +285,31 @@ class AskAISettings:
         providers = merged.get("CONTEXT_PROVIDERS")
         if providers is not None and not isinstance(providers, (list, tuple)):
             raise AskConfigError('ASK_AI["CONTEXT_PROVIDERS"] must be a list.')
+
+    def _validate_object_permissions(self) -> None:
+        value = self._merged()["OBJECT_PERMISSIONS"]
+        key = 'ASK_AI["OBJECT_PERMISSIONS"]'
+        if not isinstance(value, dict):
+            raise AskConfigError(
+                f'{key} must be a dict like {{"models": ["app.Model"], "filter": "path.to.callable"}}.'
+            )
+        if not value:
+            return
+        unknown = sorted(set(value) - {"models", "filter"})
+        if unknown:
+            raise AskConfigError(f'{key} has unknown keys {unknown}; use "models" and "filter".')
+        if not isinstance(value.get("filter"), str) or not value["filter"]:
+            raise AskConfigError(f'{key}["filter"] must be a dotted path to a callable.')
+        models = value.get("models")
+        if not isinstance(models, (list, tuple)) or not all(isinstance(m, str) for m in models):
+            raise AskConfigError(f'{key}["models"] must be a list of "app_label.Model" labels.')
+        from django.apps import apps
+
+        for label in models:
+            try:
+                apps.get_model(label)
+            except (LookupError, ValueError):
+                raise AskConfigError(f'{key}["models"]: unknown model {label!r}.') from None
 
     def _validate_router(self) -> None:
         router = self._merged()["ROUTER"]
