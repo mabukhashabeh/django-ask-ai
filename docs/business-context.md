@@ -9,6 +9,13 @@ merged automatically:
 Docstrings, `verbose_name`, `help_text`, and `choices` all flow into the
 context. Writing good `help_text` now literally makes your project smarter.
 
+"What statuses exist?" is answered from `choices`, not from the rows. If the
+model writes a query that only lists the options (`values("status")`, or
+`filter(status__in=[...every choice...])`), the answer comes from the field's
+`choices` instead. A query that counts, sums, groups or narrows to some of
+the values, such as `filter(status__in=["paid", "shipped"]).aggregate(...)`
+or `values("status").annotate(n=Count("id"))`, is a data question and runs.
+
 ## 2. Per-model notes
 
 ```python

@@ -1052,6 +1052,7 @@ class Pipeline:
 
         # "what statuses/choices" mis-translated as row scans / bare counts /
         # filter(status__in=[every choice]) — answer from _meta.choices instead
+        # (only pure listings; counts, aggregates and groupings still execute)
         if output.type == "queryset_expr" and (
             _is_choices_enumeration_query(output.value, anchor_model)
             or (targets_choices and _is_bare_count(output.value))
@@ -1517,36 +1518,84 @@ def _render_instance_context(instance: Any, resolved: ResolvedScope) -> str:
     return f"\n\nThe record in question ({label} pk={instance.pk}):\n" + "\n".join(values)
 
 
-def _choices_field_names(model: type) -> set[str]:
-    from ..introspect.schema import build_model_info
-
-    return {f.name for f in build_model_info(model).fields if f.choices}
-
-
 def _is_choices_enumeration_query(expr: str, model: type) -> bool:
-    """True when the expression is listing/enumerating a choices field's options.
+    """True when the expression only lists a choices field's options.
 
-    Covers ``.values("status")`` and ``.filter(status__in=[...])`` — both are
-    what models invent for \"what statuses exist?\" instead of reading choices.
-    Multi-field projections like ``values("status", "total")`` stay as data.
+    Models sometimes answer \"what statuses exist?\" with ``.values("status")``
+    or ``.filter(status__in=[<every choice>])`` instead of reading ``choices``.
+    Only those shapes count: the chain may use ``filter``/``values``/
+    ``values_list``/``distinct``/``order_by``/``all`` and nothing else, a
+    projection must be exactly one choices field, and an ``__in`` filter must
+    be the filter's only condition and list every choice as literals.
+    Anything that counts, aggregates, groups, adds conditions or projects
+    other columns is a data query and is executed. Unparseable input is not
+    an enumeration (the validator reports it).
     """
-    import re
+    import ast
 
-    text = " ".join((expr or "").split())
+    text = (expr or "").strip()
     if not text:
         return False
-    choice_fields = _choices_field_names(model)
-    if not choice_fields:
+    choices = _choices_values_by_field(model)
+    if not choices:
+        return False
+    try:
+        node = ast.parse(text, mode="eval").body
+    except SyntaxError:
         return False
 
-    match = re.search(r"""\.(?:values|values_list)\(\s*['"](\w+)['"]\s*\)""", text)
-    if match and match.group(1) in choice_fields:
-        return True
+    calls: list[ast.Call] = []
+    while isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        calls.append(node)
+        node = node.func.value
+    if not calls:
+        return False
 
-    match = re.search(r"""\.filter\(\s*(\w+)__in\s*=""", text)
-    if match and match.group(1) in choice_fields:
-        return True
-    return False
+    listing = {"filter", "values", "values_list", "distinct", "order_by", "all"}
+    if any(call.func.attr not in listing for call in calls):
+        return False
+
+    projects_choice = False
+    filters_every_choice = False
+    for call in calls:
+        name = call.func.attr
+        if name in ("values", "values_list"):
+            args = call.args
+            if (
+                call.keywords
+                or len(args) != 1
+                or not isinstance(args[0], ast.Constant)
+                or args[0].value not in choices
+            ):
+                return False
+            projects_choice = True
+        elif name == "filter":
+            if call.args or len(call.keywords) != 1:
+                return False
+            kw = call.keywords[0]
+            field = (kw.arg or "")[: -len("__in")] if (kw.arg or "").endswith("__in") else ""
+            if field not in choices:
+                return False
+            try:
+                listed = ast.literal_eval(kw.value)
+            except (ValueError, SyntaxError):
+                return False
+            if not isinstance(listed, (list, tuple, set)):
+                return False
+            if not {str(v) for v in choices[field]} <= {str(v) for v in listed}:
+                return False
+            filters_every_choice = True
+    return projects_choice or filters_every_choice
+
+
+def _choices_values_by_field(model: type) -> dict[str, list[Any]]:
+    from ..introspect.schema import build_model_info
+
+    return {
+        f.name: [value for value, _label in f.choices]
+        for f in build_model_info(model).fields
+        if f.choices
+    }
 
 
 def _is_bare_count(expr: str) -> bool:
