@@ -53,7 +53,9 @@ def require_mcp_user(user: Any) -> None:
         raise AskScopeError(NOT_SIGNED_IN)
 
 
-def call_ask_tool(arguments: dict[str, Any] | None, *, user: Any) -> dict[str, Any]:
+def call_ask_tool(
+    arguments: dict[str, Any] | None, *, user: Any, surface: str = "mcp"
+) -> dict[str, Any]:
     """Run the ``ask`` tool for ``user`` and return a JSON-safe result.
 
     Refusals come back as ``{"blocked": True, ...}`` rather than exceptions,
@@ -80,7 +82,7 @@ def call_ask_tool(arguments: dict[str, Any] | None, *, user: Any) -> dict[str, A
     from .api import _as_table
 
     try:
-        result = Pipeline().run(question, user=user, surface="mcp")
+        result = Pipeline().run(question, user=user, surface=surface)
     except AskError as exc:
         return _refused(exc.user_message, "blocked")
     payload = result.to_public_dict()

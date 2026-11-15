@@ -48,9 +48,53 @@ result = call_ask_tool({"question": "orders shipped this week?"}, user=request_u
 `build_server(user)` returns a ready SDK server (`MCPServer` on mcp 2.x,
 `FastMCP` on mcp 1.x) if you want to choose another transport.
 
+## Many users over HTTP (one token, one user, per request)
+
+A shared HTTP endpoint serves many people, so the user must come from each
+request's OAuth access token, not from the process. `build_http_server` builds
+on the `mcp` SDK's own authorization support (bearer middleware, protected
+resource metadata) and adds the Django side:
+
+```python
+from django_ask_ai.surfaces.mcp_http import build_http_server, username_from_subject
+
+server = build_http_server(
+    token_verifier=MyTokenVerifier(),        # yours: JWT check or introspection
+    resolve_user=username_from_subject,      # or your own token -> User callable
+    issuer_url="https://auth.example.com",
+    resource_server_url="https://shop.example.com/mcp",
+    required_scopes=["ask:read"],
+)
+server.run("streamable-http")               # or mount server.streamable_http_app()
+```
+
+| Step | Who does it | Fails closed when |
+| --- | --- | --- |
+| Validate the token, answer 401 with `WWW-Authenticate: Bearer resource_metadata=...` | the `mcp` SDK, with your `TokenVerifier` | no token, bad signature, expired, missing scope |
+| Check the token was issued for *this* server (RFC 8707 resource / audience) | django-ask-ai, on every call | `AccessToken.resource` is missing or names another server |
+| Map the token to a Django user | your `resolve_user(access_token)` | it returns `None`, raises, or returns an inactive or anonymous user |
+| Run `ask` with that user's Groups and permissions | the normal pipeline | the usual validator and permission rules |
+| Audit | `AskLog` with `surface="mcp_http"` and that user | — |
+
+Rules worth knowing:
+
+- There is no unauthenticated mode. `build_http_server` raises
+  `ImproperlyConfigured` without a token verifier, a resolver, an issuer and
+  the server's own URL.
+- Your `TokenVerifier` must set `AccessToken.resource` to the audience the
+  token was issued for. A token without it is refused, so a token minted for
+  another API cannot be replayed here.
+- The user is resolved on every tool call and never cached in the process,
+  so two people calling the same server at once each get their own scope.
+- `username_from_subject` treats the token's `sub` as the username. Use it only
+  when one issuer you control mints the tokens (`sub` is unique per issuer).
+- `call_ask_tool_for_token` is the same logic without the SDK, for other
+  frameworks.
+
 ## Limits
 
-- One user per server process. Per-request users over HTTP (OAuth / token
-  exchange) are not built in yet; wrap `call_ask_tool` with your own
-  authentication until they are.
 - The tool is read-only by design; there is no write tool.
+- `manage.py ask_mcp` still serves stdio for one user; the HTTP server is built
+  in your own code with `build_http_server`.
+- The OAuth client id is not stored in `AskLog` yet; only the Django user and
+  the surface are.
