@@ -49,6 +49,9 @@ class AskLog(models.Model):
     error_class = models.CharField(max_length=64, blank=True)
     error_detail = models.TextField(blank=True)
     session_id = models.CharField(max_length=64, blank=True, db_index=True)
+    # Set by token-authenticated surfaces (MCP over HTTP); never the token itself.
+    client_id = models.CharField(max_length=200, blank=True, db_index=True)
+    token_subject = models.CharField(max_length=255, blank=True)
 
     class Meta:
         ordering = ["-created_at"]

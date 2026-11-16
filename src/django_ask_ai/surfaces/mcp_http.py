@@ -10,7 +10,8 @@ user must come from each request's bearer token instead:
 2. On every tool call, this module reads that request's ``AccessToken``,
    checks it was issued for this server (RFC 8707 resource / audience), maps
    it to a Django user with *your* ``resolve_user`` callable and runs ``ask``
-   as that user. Nothing is cached between calls.
+   as that user. Nothing is cached between calls. ``AskLog`` records the
+   token's client id and subject next to the user (never the token).
 
 Every step fails closed: no token, a token for another resource, a resolver
 that returns nothing or raises, and an inactive or anonymous user all give a
@@ -23,6 +24,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from ..audit_context import audit_context_from_token
 from ..exceptions import AskError, AskScopeError
 from .mcp import TOOL_NAME, _load_server_class, _refused, call_ask_tool, require_mcp_user
 
@@ -86,7 +88,12 @@ def call_ask_tool_for_token(
         )
     except AskError as exc:
         return _refused(exc.user_message, "unauthenticated")
-    return call_ask_tool(arguments, user=user, surface=SURFACE)
+    return call_ask_tool(
+        arguments,
+        user=user,
+        surface=SURFACE,
+        audit_context=audit_context_from_token(access_token),
+    )
 
 
 def username_from_subject(access_token: Any) -> Any:

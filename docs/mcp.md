@@ -74,7 +74,7 @@ server.run("streamable-http")               # or mount server.streamable_http_ap
 | Check the token was issued for *this* server (RFC 8707 resource / audience) | django-ask-ai, on every call | `AccessToken.resource` is missing or names another server |
 | Map the token to a Django user | your `resolve_user(access_token)` | it returns `None`, raises, or returns an inactive or anonymous user |
 | Run `ask` with that user's Groups and permissions | the normal pipeline | the usual validator and permission rules |
-| Audit | `AskLog` with `surface="mcp_http"` and that user | — |
+| Audit | `AskLog` with `surface="mcp_http"`, that user, the token's `client_id` and `token_subject` | — |
 
 Rules worth knowing:
 
@@ -90,11 +90,21 @@ Rules worth knowing:
   when one issuer you control mints the tokens (`sub` is unique per issuer).
 - `call_ask_tool_for_token` is the same logic without the SDK, for other
   frameworks.
+- Each `AskLog` row also stores which OAuth client asked (`client_id`, else
+  the `azp` claim) and the token's subject (`sub`). Two clients acting for the
+  same user can then be told apart, and a misbehaving client found and revoked
+  at your authorization server. Both values are stripped of control characters
+  and truncated (200 and 255 characters), because a client can choose its own
+  id. The bearer token itself is never stored. Filter with
+  `AskLog.objects.filter(client_id="...")` or search by client id in the admin.
 
 ## Limits
 
 - The tool is read-only by design; there is no write tool.
 - `manage.py ask_mcp` still serves stdio for one user; the HTTP server is built
   in your own code with `build_http_server`.
-- The OAuth client id is not stored in `AskLog` yet; only the Django user and
-  the surface are.
+- The stdio tool (`manage.py ask_mcp`) leaves `client_id` empty: a stdio client
+  only names itself, which is not proof of identity.
+- Calls refused before a user is known (no token, wrong resource, unknown
+  user) are not written to `AskLog`; use your web server or authorization
+  server logs for those.

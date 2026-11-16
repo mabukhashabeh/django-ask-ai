@@ -50,6 +50,8 @@ single passing entry fails the build, and the corpus only grows.
 
 `AskLog` records user, scope, surface, question (+hash), output type,
 generated expression, token counts, duration, block stage, and error class.
+Token-authenticated surfaces (MCP over HTTP) also record the OAuth
+`client_id` and the token subject, never the token itself.
 Prompt/response bodies are stored only with `AUDIT_STORE_PROMPTS = True`.
 The admin view is read-only.
 

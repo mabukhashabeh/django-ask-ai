@@ -54,7 +54,11 @@ def require_mcp_user(user: Any) -> None:
 
 
 def call_ask_tool(
-    arguments: dict[str, Any] | None, *, user: Any, surface: str = "mcp"
+    arguments: dict[str, Any] | None,
+    *,
+    user: Any,
+    surface: str = "mcp",
+    audit_context: Any = None,
 ) -> dict[str, Any]:
     """Run the ``ask`` tool for ``user`` and return a JSON-safe result.
 
@@ -82,7 +86,7 @@ def call_ask_tool(
     from .api import _as_table
 
     try:
-        result = Pipeline().run(question, user=user, surface=surface)
+        result = Pipeline().run(question, user=user, surface=surface, audit_context=audit_context)
     except AskError as exc:
         return _refused(exc.user_message, "blocked")
     payload = result.to_public_dict()

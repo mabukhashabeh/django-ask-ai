@@ -113,12 +113,14 @@ class Pipeline:
         session: Any = None,
         inspector: bool = False,
         confirm: bool = False,
+        audit_context: Any = None,
     ) -> AskResult:
         started = time.monotonic()
         result = AskResult()
         kb_snippets: list[Any] = []
         resolved: ResolvedScope | None = None
         self._confirm = confirm
+        self._audit_context = audit_context
         try:
             resolved = self._stage(result, "scope", self._resolve_scope, user, scope)
             result.scope = resolved.name
@@ -1469,7 +1471,9 @@ class Pipeline:
     ) -> AskResult:
         result.duration_ms = int((time.monotonic() - started) * 1000)
         if ask_settings.AUDIT:
-            result.audit_id = _write_audit(result, question, user, surface)
+            result.audit_id = _write_audit(
+                result, question, user, surface, getattr(self, "_audit_context", None)
+            )
         return result
 
 
@@ -1655,7 +1659,9 @@ def _format_with_llm(question: str, payload: Any, explanation: str) -> tuple[str
     return format_answer(question, payload, explanation)
 
 
-def _write_audit(result: AskResult, question: str, user: Any, surface: str) -> int | None:
+def _write_audit(
+    result: AskResult, question: str, user: Any, surface: str, context: Any = None
+) -> int | None:
     try:
         from ..models import AskLog
 
@@ -1680,6 +1686,8 @@ def _write_audit(result: AskResult, question: str, user: Any, surface: str) -> i
             blocked_stage=result.blocked_stage,
             error_class=error_trace.detail.get("error_class", "") if error_trace else "",
             error_detail=error_trace.detail.get("detail", "") if error_trace else "",
+            client_id=getattr(context, "client_id", "") or "",
+            token_subject=getattr(context, "token_subject", "") or "",
         )
         return log.pk
     except Exception:  # noqa: BLE001 - auditing must never break answering
