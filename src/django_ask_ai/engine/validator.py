@@ -267,6 +267,10 @@ _PATH_CALLABLES = frozenset(
         "Upper",
     }
 )
+# helpers that read a positional string as a field reference
+# (Coalesce("a", "b") is Coalesce(F("a"), F("b"))); their keyword arguments
+# (output_field) are options, and Cast's second argument is the output field
+_POSITIONAL_PATH_CALLABLES = frozenset({"Coalesce", "Concat", "Cast"})
 
 
 class _DateShim(_dt.date):
@@ -617,11 +621,16 @@ class QuerysetValidator:
                 )
             if func.id in _PATH_CALLABLES:
                 self._check_path_args(node)
+            elif func.id in _POSITIONAL_PATH_CALLABLES:
+                self._check_positional_path_args(node)
+            if func.id == "Q":
+                self._refuse_tuple_lookups(node)
         elif isinstance(func, ast.Attribute):
             method = func.attr
             if method in _PATH_KWARG_METHODS:
                 self._check_path_kwargs(node)
                 self._check_path_args_q_only(node)
+                self._refuse_tuple_lookups(node)
             elif method in _ALIAS_KWARG_METHODS:
                 self._check_alias_kwargs(node)
             elif method in _PATH_STR_METHODS:
@@ -696,6 +705,25 @@ class QuerysetValidator:
                     "String positional arguments to filter/exclude are not allowed.",
                     matched_pattern=str(arg.value),
                 )
+
+    @staticmethod
+    def _refuse_tuple_lookups(node: ast.Call) -> None:
+        # Q(("field__lookup", value)) and filter(("field__lookup", value)) are
+        # lookups too; keyword form is the only one the path checks read
+        for arg in node.args:
+            if isinstance(arg, (ast.Tuple, ast.List, ast.Set, ast.Dict)):
+                raise AskValidationError(
+                    "Lookups must be keyword arguments (field__lookup=value); "
+                    "(lookup, value) tuples are not allowed.",
+                    matched_pattern="tuple-lookup",
+                )
+
+    def _check_positional_path_args(self, node: ast.Call) -> None:
+        func = node.func
+        args = node.args[:1] if isinstance(func, ast.Name) and func.id == "Cast" else node.args
+        for arg in args:
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                self._require_valid_path(arg.value)
 
     # literal args that are modes/kinds, not lookup paths
     _NON_PATH_LITERALS = frozenset({"year", "month", "week", "day", "hour", "minute", "second"})
@@ -794,7 +822,7 @@ class QuerysetValidator:
                 inner = _CTX_AGGREGATE
             else:
                 inner = _CTX_OTHER
-            if name in _PATH_CALLABLES and name != "Q":
+            if (name in _PATH_CALLABLES and name != "Q") or name in _POSITIONAL_PATH_CALLABLES:
                 self._policy_path_args(node, inner)
         else:  # pragma: no cover - rejected earlier by _check_call
             inner = _CTX_OTHER

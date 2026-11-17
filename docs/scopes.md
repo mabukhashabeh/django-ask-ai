@@ -43,6 +43,13 @@ Plain field names or `relation__field` paths. Combined with the built-in
 PII heuristics (`PII_FIELD_NAMES` matches `email`, `phone`, `ssn`, `token`,
 … by substring) and per-model `ask_exclude`.
 
+An excluded field is refused wherever the generated expression names it:
+lookups, `values()`/`order_by()`, `F()`, aggregates, and the string arguments
+of `Coalesce`, `Concat` and `Cast` (which Django reads as field references).
+Lookups must be keyword arguments: `(lookup, value)` tuples passed to `Q()`,
+`filter()` or `exclude()` are refused, because they would bypass the same
+check.
+
 ### `data` — full vs aggregates_only
 
 `aggregates_only` scopes get counts, sums, and averages; anything that would
