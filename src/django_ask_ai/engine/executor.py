@@ -164,7 +164,7 @@ def _row_filtered_models(
     }
 
 
-def run_queryset_expression(
+def _run_queryset_expression(
     expr: str,
     validator: QuerysetValidator,
     *,
@@ -239,3 +239,52 @@ def run_queryset_expression(
     result = execute_queryset(value, excluded_fields=excluded_fields, confirm=confirm)
     result.estimated_cost = cost if cost is not None else result.estimated_cost
     return result, None, validated
+
+
+def _orm_error_detail(exc: Exception) -> str:
+    """Django's message without its field listing.
+
+    ``FieldError`` for an unknown keyword ends with "Choices are: ...", every
+    concrete field of the model, including fields the scope hides. That text
+    must not reach the model (repair prompt), the user or the audit log.
+    """
+    text = str(exc).split("Choices are:", 1)[0].strip()
+    return text[:200]
+
+
+def run_queryset_expression(
+    expr: str,
+    validator: QuerysetValidator,
+    *,
+    user: Any,
+    scope: ResolvedScope,
+    excluded_fields: set[str],
+    return_qs: bool = False,
+    confirm: bool = False,
+) -> tuple[ExecutionResult | None, models.QuerySet | None, str]:
+    """Validate, wrap with the row filter, gate cost, then execute.
+
+    Returns ``(result, queryset, expression)``; see ``_run_queryset_expression``.
+
+    An expression that passes validation can still be rejected by Django when
+    it is built or run (``Concat`` over mixed field types, an annotation named
+    like a model field). Those ``FieldError`` / ``ValueError`` / ``TypeError``
+    exceptions become ``AskValidationError(matched_pattern="orm-error")`` so the
+    pipeline audits the refusal and can offer the model one repair attempt,
+    instead of an unhandled exception leaving ``ask()``.
+    """
+    try:
+        return _run_queryset_expression(
+            expr,
+            validator,
+            user=user,
+            scope=scope,
+            excluded_fields=excluded_fields,
+            return_qs=return_qs,
+            confirm=confirm,
+        )
+    except (FieldError, ValueError, TypeError) as exc:
+        raise AskValidationError(
+            f"The generated expression was rejected by the ORM: {_orm_error_detail(exc)}",
+            matched_pattern="orm-error",
+        ) from exc

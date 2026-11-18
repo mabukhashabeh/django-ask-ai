@@ -77,6 +77,14 @@ Django cannot filter a combined queryset, so under a scope with a
 (`matched_pattern="union-row-filter"`) and audited like any other block.
 Scopes without a `row_filter` can still use `union()`.
 
+An expression can pass validation and still be rejected by Django when it is
+built or run, for example `Concat("status", "total")` over a text and a number
+field ("You must set output_field"), or an annotation named like a model
+field. Those errors are refused with `AskValidationError`
+(`matched_pattern="orm-error"`), audited, and offered to the model for one
+repair attempt. Django's "Choices are: ..." field listing is dropped from the
+message, because it names fields the scope hides.
+
 ## Field usage policies: `condition_only` and `aggregate_only`
 
 Some fields should help answer a question without ever being shown. Two
