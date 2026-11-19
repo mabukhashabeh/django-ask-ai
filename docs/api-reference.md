@@ -36,6 +36,7 @@ Keyword arguments:
 | `model` | `type \| None` | `None` | Anchor the question to one model |
 | `instance` | `Model \| None` | `None` | Anchor to a single record (`ask_about`) |
 | `return_qs` | `bool` | `False` | Also return the lazy queryset on `result.queryset` |
+| `agent_profile` | `str \| None` | `None` | Narrow the call to an `ASK_AI["AGENT_PROFILES"]` entry (never widens; see [Scopes](scopes.md#agent-profiles-less-than-the-user-opt-in)) |
 
 Raises subclasses of `AskError` only when the pipeline cannot run at all
 (misconfiguration). Question-level failures — blocked expressions, provider

@@ -80,6 +80,7 @@ def call_ask_tool_for_token(
     access_token: Any,
     resource_server_url: str,
     resolve_user: UserResolver,
+    agent_profile: str | None = None,
 ) -> dict[str, Any]:
     """Resolve the token's user, then run the ``ask`` tool as that user."""
     try:
@@ -93,6 +94,7 @@ def call_ask_tool_for_token(
         user=user,
         surface=SURFACE,
         audit_context=audit_context_from_token(access_token),
+        agent_profile=agent_profile,
     )
 
 
@@ -125,8 +127,12 @@ def build_http_server(
     resource_server_url: str,
     required_scopes: list[str] | None = None,
     name: str = "django-ask-ai",
+    agent_profile: str | None = None,
 ) -> Any:
     """Return an ``mcp`` SDK server whose ``ask`` tool runs as each token's user.
+
+    With ``agent_profile`` every call on this endpoint is narrowed to that
+    ASK_AI["AGENT_PROFILES"] entry, whoever the token's user is.
 
     Serve it with ``server.run("streamable-http")`` or mount
     ``server.streamable_http_app()`` in your ASGI app. There is no
@@ -141,6 +147,9 @@ def build_http_server(
         )
     if not _canonical(resource_server_url) or not _canonical(issuer_url):
         raise ImproperlyConfigured("build_http_server needs issuer_url and resource_server_url.")
+    from ..context.agent_profiles import require_agent_profile
+
+    require_agent_profile(agent_profile)
 
     server_class = _load_server_class()
     from asgiref.sync import sync_to_async
@@ -166,6 +175,7 @@ def build_http_server(
             access_token=get_access_token(),
             resource_server_url=resource_server_url,
             resolve_user=resolve_user,
+            agent_profile=agent_profile,
         )
 
     return server

@@ -114,6 +114,7 @@ class Pipeline:
         inspector: bool = False,
         confirm: bool = False,
         audit_context: Any = None,
+        agent_profile: str | None = None,
     ) -> AskResult:
         started = time.monotonic()
         result = AskResult()
@@ -122,7 +123,7 @@ class Pipeline:
         self._confirm = confirm
         self._audit_context = audit_context
         try:
-            resolved = self._stage(result, "scope", self._resolve_scope, user, scope)
+            resolved = self._stage(result, "scope", self._resolve_scope, user, scope, agent_profile)
             result.scope = resolved.name
 
             from .intent import classify_intent, needs_knowledge_base
@@ -527,8 +528,10 @@ class Pipeline:
     # -- stage 1: scope --------------------------------------------------------
 
     @staticmethod
-    def _resolve_scope(user: Any, scope: str | None) -> ResolvedScope:
-        return resolve_scope_for_user(user, override=scope)
+    def _resolve_scope(
+        user: Any, scope: str | None, agent_profile: str | None = None
+    ) -> ResolvedScope:
+        return resolve_scope_for_user(user, override=scope, agent_profile=agent_profile)
 
     # -- cache -------------------------------------------------------------
 

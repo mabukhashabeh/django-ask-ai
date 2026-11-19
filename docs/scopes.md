@@ -207,6 +207,36 @@ expression, so a path that is safe for one root but joins into a listed model
 from another is refused (fail closed). Object permissions apply to querysets
 only; they do not change which models or fields appear in the prompt.
 
+## Agent profiles: less than the user (opt-in)
+
+An agent or MCP client that signs in as a person can read everything that
+person can. An agent profile gives it a narrower identity:
+
+```python
+ASK_AI["AGENT_PROFILES"] = {
+    "orders-bot": {"models": ["shop.Order"], "exclude": ["total"]},
+}
+
+ask("how many orders are pending?", user=request.user, agent_profile="orders-bot")
+```
+
+- `models` lists app labels (`"shop"`) or model labels (`"shop.Order"`). The
+  agent sees the models that are in the profile **and** in the user's scope
+  **and** that the user may view. A profile can only remove access: a model it
+  lists that the scope hides stays hidden.
+- `exclude` adds field names or paths to the scope's excludes, exactly like
+  the scope's own `exclude`.
+- Superusers are narrowed too, so an admin's agent does not get admin reach.
+- The narrowed scope is named `"<scope>+agent:<profile>"`. That name is what
+  `AskLog.scope` records, and it keeps cached answers and certified queries of
+  the wider scope from being reused for the agent.
+- An unknown profile name refuses the call before any LLM request. Profiles
+  are validated at startup (names: letters, digits, `-`, `_`, at most 40).
+
+The profile is chosen by your code or server, never by the client: the MCP
+tools take it as a server setting (`manage.py ask_mcp --agent-profile`,
+`build_server(..., agent_profile=...)`, `build_http_server(..., agent_profile=...)`).
+
 ## Resolution order
 
 1. Explicit override (`scope="..."`) — only trusted surfaces (REPL, your code).

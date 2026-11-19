@@ -98,6 +98,24 @@ Rules worth knowing:
   id. The bearer token itself is never stored. Filter with
   `AskLog.objects.filter(client_id="...")` or search by client id in the admin.
 
+## Narrowing the tool with an agent profile
+
+A client acting for a person can be given less than that person can read.
+Define a profile in `ASK_AI["AGENT_PROFILES"]` (see
+[Scopes](scopes.md#agent-profiles-less-than-the-user-opt-in)) and start the
+server with it:
+
+```bash
+python manage.py ask_mcp --username alice --agent-profile orders-bot
+```
+
+`build_server(user, agent_profile="orders-bot")` and
+`build_http_server(..., agent_profile="orders-bot")` do the same in code.
+Every call is then limited to the profile's models and loses its excluded
+fields, on top of the user's scope and permissions, and is audited with
+`scope="<scope>+agent:orders-bot"`. The profile is fixed by the server; a
+tool argument cannot set it. An unknown profile stops the server at start-up.
+
 ## Limits
 
 - The tool is read-only by design; there is no write tool.
@@ -108,3 +126,6 @@ Rules worth knowing:
 - Calls refused before a user is known (no token, wrong resource, unknown
   user) are not written to `AskLog`; use your web server or authorization
   server logs for those.
+- An HTTP endpoint applies one agent profile to every token. Choosing a
+  profile per OAuth client or token scope is left to your own wrapper around
+  `call_ask_tool_for_token`.

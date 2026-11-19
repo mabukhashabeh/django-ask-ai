@@ -59,8 +59,12 @@ def call_ask_tool(
     user: Any,
     surface: str = "mcp",
     audit_context: Any = None,
+    agent_profile: str | None = None,
 ) -> dict[str, Any]:
     """Run the ``ask`` tool for ``user`` and return a JSON-safe result.
+
+    ``agent_profile`` (set by the server, never by the client) narrows what
+    the tool may read to an ASK_AI["AGENT_PROFILES"] entry.
 
     Refusals come back as ``{"blocked": True, ...}`` rather than exceptions,
     so the calling model sees a plain answer instead of a transport error.
@@ -86,7 +90,13 @@ def call_ask_tool(
     from .api import _as_table
 
     try:
-        result = Pipeline().run(question, user=user, surface=surface, audit_context=audit_context)
+        result = Pipeline().run(
+            question,
+            user=user,
+            surface=surface,
+            audit_context=audit_context,
+            agent_profile=agent_profile,
+        )
     except AskError as exc:
         return _refused(exc.user_message, "blocked")
     payload = result.to_public_dict()
@@ -96,9 +106,17 @@ def call_ask_tool(
     return payload
 
 
-def build_server(user: Any, *, name: str = "django-ask-ai") -> Any:
-    """Return an ``mcp`` SDK server exposing ``ask`` for one Django user."""
+def build_server(
+    user: Any, *, name: str = "django-ask-ai", agent_profile: str | None = None
+) -> Any:
+    """Return an ``mcp`` SDK server exposing ``ask`` for one Django user.
+
+    With ``agent_profile`` every call is narrowed to that profile.
+    """
+    from ..context.agent_profiles import require_agent_profile
+
     require_mcp_user(user)
+    require_agent_profile(agent_profile)
     server_class = _load_server_class()
 
     from asgiref.sync import sync_to_async
@@ -109,7 +127,7 @@ def build_server(user: Any, *, name: str = "django-ask-ai") -> Any:
 
     @server.tool(name=TOOL_NAME, description=TOOL_DESCRIPTION)
     async def ask(question: str) -> dict[str, Any]:
-        return await run_tool({"question": question}, user=user)
+        return await run_tool({"question": question}, user=user, agent_profile=agent_profile)
 
     return server
 

@@ -66,6 +66,10 @@ DEFAULTS: dict[str, Any] = {
     # The callable takes (user, queryset) and returns the rows that user may
     # see, e.g. "django_ask_ai.object_permissions.guardian_filter".
     "OBJECT_PERMISSIONS": {},
+    # Narrower identities for agents acting for a user (off when empty):
+    # {"name": {"models": ["app" | "app.Model", ...], "exclude": ["field", ...]}}.
+    # A profile only removes access: the user's scope and permissions still apply.
+    "AGENT_PROFILES": {},
     # audit & privacy
     "AUDIT": True,
     "AUDIT_STORE_PROMPTS": False,
@@ -154,6 +158,7 @@ class AskAISettings:
         if not isinstance(self._merged()["REQUIRE_VIEW_PERMISSION"], bool):
             raise AskConfigError('ASK_AI["REQUIRE_VIEW_PERMISSION"] must be True or False.')
         self._validate_object_permissions()
+        self._validate_agent_profiles()
 
     def _validate_backends(self) -> None:
         backends = self._merged()["BACKENDS"]
@@ -310,6 +315,11 @@ class AskAISettings:
                 apps.get_model(label)
             except (LookupError, ValueError):
                 raise AskConfigError(f'{key}["models"]: unknown model {label!r}.') from None
+
+    def _validate_agent_profiles(self) -> None:
+        from .context.agent_profiles import validate_agent_profiles
+
+        validate_agent_profiles(self._merged()["AGENT_PROFILES"])
 
     def _validate_router(self) -> None:
         router = self._merged()["ROUTER"]

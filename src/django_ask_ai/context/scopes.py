@@ -39,21 +39,19 @@ class ResolvedScope:
     description: str = ""
     # set by resolve_scope_for_user when REQUIRE_VIEW_PERMISSION is on
     permission_user: Any = field(default=None, repr=False, compare=False)
+    # set by an agent profile: app labels / model labels the agent may see
+    agent_models: tuple[str, ...] | None = None
 
     # -- visibility ------------------------------------------------------
 
     def is_model_visible(self, info: ModelInfo) -> bool:
         if not self._may_view(info):
             return False
+        if self.agent_models is not None and not _matches_any(info, self.agent_models):
+            return False
         if self.schema == "__all__":
             return True
-        for entry in self.schema:
-            if "." in entry:
-                if info.label.lower() == entry.lower():
-                    return True
-            elif info.app_label.lower() == entry.lower():
-                return True
-        return False
+        return _matches_any(info, self.schema)
 
     def _may_view(self, info: ModelInfo) -> bool:
         """Django's view permission, when REQUIRE_VIEW_PERMISSION applies.
@@ -238,17 +236,43 @@ def build_scope(name: str) -> ResolvedScope:
     )
 
 
-def resolve_scope_for_user(user: Any, override: str | None = None) -> ResolvedScope:
+def resolve_scope_for_user(
+    user: Any, override: str | None = None, agent_profile: str | None = None
+) -> ResolvedScope:
     """Resolve the user's scope (see _resolve_scope) and bind view permissions.
 
     With ASK_AI["REQUIRE_VIEW_PERMISSION"] on, models the signed-in user has
     no ``view_<model>`` permission for are dropped from the scope's visible
     index, matching the check the executor makes before running a query.
+
+    ``agent_profile`` names an entry of ASK_AI["AGENT_PROFILES"] that narrows
+    the result further (see ``context.agent_profiles``); an unknown name
+    raises AskScopeError.
     """
+    profile = None
+    if agent_profile is not None:
+        from .agent_profiles import get_agent_profile
+
+        profile = get_agent_profile(agent_profile)
     scope = _resolve_scope(user, override)
     if ask_settings.REQUIRE_VIEW_PERMISSION and getattr(user, "is_authenticated", False):
         scope.permission_user = user
+    if profile is not None:
+        from .agent_profiles import narrow_scope
+
+        scope = narrow_scope(scope, profile)
     return scope
+
+
+def _matches_any(info: ModelInfo, entries: Any) -> bool:
+    """True when an entry names the model ("app.Model") or its app ("app")."""
+    for entry in entries:
+        if "." in entry:
+            if info.label.lower() == entry.lower():
+                return True
+        elif info.app_label.lower() == entry.lower():
+            return True
+    return False
 
 
 def _resolve_scope(user: Any, override: str | None = None) -> ResolvedScope:
