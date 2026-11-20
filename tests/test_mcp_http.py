@@ -112,7 +112,13 @@ class TestCallAskToolForToken:
             "refusal": "unauthenticated",
         }
         assert llm._calls == 0
-        assert not AskLog.objects.exists()
+        # Audited as a refusal with no user (see test_mcp_http_token_refusal_audit.py).
+        log = AskLog.objects.get()
+        assert (log.user_id, log.blocked_stage, log.error_detail) == (
+            None,
+            "auth",
+            "wrong_resource",
+        )
 
     def test_arguments_still_cannot_pick_the_user(self, support_user):
         result = mcp_http.call_ask_tool_for_token(
@@ -195,7 +201,9 @@ class TestBuildHttpServer:
         assert [(log.user_id, log.scope) for log in logs] == [
             (support_user.pk, "support"),
             (customer_user.pk, "customer"),
+            (None, ""),  # the call without a token, audited as a refusal
         ]
+        assert logs[-1].error_detail == "no_token"
         assert mcp_http.NO_TOKEN in str(refused)
 
     def test_http_request_without_a_token_gets_401_with_metadata(self):

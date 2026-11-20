@@ -75,6 +75,7 @@ server.run("streamable-http")               # or mount server.streamable_http_ap
 | Map the token to a Django user | your `resolve_user(access_token)` | it returns `None`, raises, or returns an inactive or anonymous user |
 | Run `ask` with that user's Groups and permissions | the normal pipeline | the usual validator and permission rules |
 | Audit | `AskLog` with `surface="mcp_http"`, that user, the token's `client_id` and `token_subject` | — |
+| Audit refusals | `AskLog` with no user, `blocked_stage="auth"`, `error_detail` = `no_token`, `wrong_resource` or `no_user`, plus the token's `client_id` and `token_subject` | — |
 
 Rules worth knowing:
 
@@ -123,9 +124,12 @@ tool argument cannot set it. An unknown profile stops the server at start-up.
   in your own code with `build_http_server`.
 - The stdio tool (`manage.py ask_mcp`) leaves `client_id` empty: a stdio client
   only names itself, which is not proof of identity.
-- Calls refused before a user is known (no token, wrong resource, unknown
-  user) are not written to `AskLog`; use your web server or authorization
-  server logs for those.
+- Calls refused before a user is known (no token, a token for another
+  server, an unknown or inactive user) are written to `AskLog` with no user,
+  `blocked_stage="auth"` and the reason in `error_detail`. Requests whose token
+  fails verification never reach the tool: the SDK answers 401, so those stay
+  in your web server or authorization server logs. Find refusals with
+  `AskLog.objects.filter(surface="mcp_http", blocked_stage="auth")`.
 - An HTTP endpoint applies one agent profile to every token. Choosing a
   profile per OAuth client or token scope is left to your own wrapper around
   `call_ask_tool_for_token`.

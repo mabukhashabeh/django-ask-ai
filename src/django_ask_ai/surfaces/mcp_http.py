@@ -15,7 +15,9 @@ user must come from each request's bearer token instead:
 
 Every step fails closed: no token, a token for another resource, a resolver
 that returns nothing or raises, and an inactive or anonymous user all give a
-blocked answer before any LLM call or query.
+blocked answer before any LLM call or query. Each of these refusals is still
+written to ``AskLog`` (no user, ``blocked_stage="auth"``, the reason in
+``error_detail``), so a replayed or mis-issued token leaves a trace.
 """
 
 from __future__ import annotations
@@ -42,6 +44,11 @@ WRONG_RESOURCE = "This access token was not issued for this server."
 NO_USER = "This access token does not belong to an active user of this site."
 
 UserResolver = Callable[[Any], Any]
+
+# Why a call was refused before a user was known; stored in AskLog.error_detail.
+REFUSAL_REASONS = {NO_TOKEN: "no_token", WRONG_RESOURCE: "wrong_resource", NO_USER: "no_user"}
+# The question text of an unauthenticated call is capped before it is stored.
+REFUSED_QUESTION_MAX = 2000
 
 
 def _canonical(url: Any) -> str:
@@ -88,6 +95,7 @@ def call_ask_tool_for_token(
             access_token, resource_server_url=resource_server_url, resolve_user=resolve_user
         )
     except AskError as exc:
+        _audit_token_refusal(arguments, access_token, exc)
         return _refused(exc.user_message, "unauthenticated")
     return call_ask_tool(
         arguments,
@@ -96,6 +104,43 @@ def call_ask_tool_for_token(
         audit_context=audit_context_from_token(access_token),
         agent_profile=agent_profile,
     )
+
+
+def _audit_token_refusal(
+    arguments: dict[str, Any] | None, access_token: Any, exc: AskError
+) -> None:
+    """Write one blocked ``AskLog`` row for a call refused before a user is known.
+
+    The row has no user and no scope. It keeps the reason, the token's client
+    id and subject (cleaned by ``AuditContext``) and the capped question; the
+    bearer token itself is never read. Auditing must never change the answer,
+    so any failure here is logged and swallowed.
+    """
+    from ..conf import ask_settings
+
+    if not ask_settings.AUDIT:
+        return
+    try:
+        from ..models import AskLog
+
+        context = audit_context_from_token(access_token)
+        question = str((arguments or {}).get("question") or "")[:REFUSED_QUESTION_MAX]
+        AskLog.objects.create(
+            user=None,
+            scope="",
+            surface=SURFACE,
+            question=question,
+            question_hash=AskLog.hash_text(question),
+            answer_preview=exc.user_message[:500],
+            blocked=True,
+            blocked_stage="auth",
+            error_class=type(exc).__name__,
+            error_detail=REFUSAL_REASONS.get(exc.user_message, "unauthenticated"),
+            client_id=context.client_id,
+            token_subject=context.token_subject,
+        )
+    except Exception:  # auditing must never break refusing
+        logger.warning("Could not audit a refused MCP call", exc_info=True)
 
 
 def username_from_subject(access_token: Any) -> Any:
