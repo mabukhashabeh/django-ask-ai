@@ -52,6 +52,8 @@ class AskLog(models.Model):
     # Set by token-authenticated surfaces (MCP over HTTP); never the token itself.
     client_id = models.CharField(max_length=200, blank=True, db_index=True)
     token_subject = models.CharField(max_length=255, blank=True)
+    # ``sub`` is unique only per issuer, so the issuer is kept beside it.
+    token_issuer = models.CharField(max_length=255, blank=True)
 
     class Meta:
         ordering = ["-created_at"]

@@ -74,8 +74,8 @@ server.run("streamable-http")               # or mount server.streamable_http_ap
 | Check the token was issued for *this* server (RFC 8707 resource / audience) | django-ask-ai, on every call | `AccessToken.resource` is missing or names another server |
 | Map the token to a Django user | your `resolve_user(access_token)` | it returns `None`, raises, or returns an inactive or anonymous user |
 | Run `ask` with that user's Groups and permissions | the normal pipeline | the usual validator and permission rules |
-| Audit | `AskLog` with `surface="mcp_http"`, that user, the token's `client_id` and `token_subject` | — |
-| Audit refusals | `AskLog` with no user, `blocked_stage="auth"`, `error_detail` = `no_token`, `wrong_resource` or `no_user`, plus the token's `client_id` and `token_subject` | — |
+| Audit | `AskLog` with `surface="mcp_http"`, that user, the token's `client_id`, `token_subject` and `token_issuer` | — |
+| Audit refusals | `AskLog` with no user, `blocked_stage="auth"`, `error_detail` = `no_token`, `wrong_resource` or `no_user`, plus the token's `client_id`, `token_subject` and `token_issuer` | — |
 
 Rules worth knowing:
 
@@ -98,6 +98,11 @@ Rules worth knowing:
   and truncated (200 and 255 characters), because a client can choose its own
   id. The bearer token itself is never stored. Filter with
   `AskLog.objects.filter(client_id="...")` or search by client id in the admin.
+- The token's issuer (`issuer` attribute, else the `iss` claim) is stored in
+  `token_issuer`, cleaned and truncated to 255 characters. A subject is unique
+  only per issuer, so with more than one identity provider the pair
+  (`token_issuer`, `token_subject`) is what identifies the person. Set
+  `AccessToken.claims["iss"]` in your `TokenVerifier` to have it recorded.
 
 ## Narrowing the tool with an agent profile
 

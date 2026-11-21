@@ -112,7 +112,7 @@ def _audit_token_refusal(
     """Write one blocked ``AskLog`` row for a call refused before a user is known.
 
     The row has no user and no scope. It keeps the reason, the token's client
-    id and subject (cleaned by ``AuditContext``) and the capped question; the
+    id, subject and issuer (cleaned by ``AuditContext``) and the capped question; the
     bearer token itself is never read. Auditing must never change the answer,
     so any failure here is logged and swallowed.
     """
@@ -138,6 +138,7 @@ def _audit_token_refusal(
             error_detail=REFUSAL_REASONS.get(exc.user_message, "unauthenticated"),
             client_id=context.client_id,
             token_subject=context.token_subject,
+            token_issuer=context.token_issuer,
         )
     except Exception:  # auditing must never break refusing
         logger.warning("Could not audit a refused MCP call", exc_info=True)

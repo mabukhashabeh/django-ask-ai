@@ -1691,6 +1691,7 @@ def _write_audit(
             error_detail=error_trace.detail.get("detail", "") if error_trace else "",
             client_id=getattr(context, "client_id", "") or "",
             token_subject=getattr(context, "token_subject", "") or "",
+            token_issuer=getattr(context, "token_issuer", "") or "",
         )
         return log.pk
     except Exception:  # noqa: BLE001 - auditing must never break answering
