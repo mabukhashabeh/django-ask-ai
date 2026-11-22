@@ -13,7 +13,13 @@ user must come from each request's bearer token instead:
    as that user. Nothing is cached between calls. ``AskLog`` records the
    token's client id and subject next to the user (never the token).
 
-Every step fails closed: no token, a token for another resource, a resolver
+With ``expected_issuers`` set, a token whose issuer (``issuer`` attribute,
+else the ``iss`` claim) is not in that list is refused before the user is
+resolved: a subject means a person only together with the issuer that minted
+it. ``build_http_server`` turns this on for the built-in
+``username_from_subject`` resolver, trusting only its ``issuer_url``.
+
+Every step fails closed: no token, a token for another resource or issuer, a resolver
 that returns nothing or raises, and an inactive or anonymous user all give a
 blocked answer before any LLM call or query. Each of these refusals is still
 written to ``AskLog`` (no user, ``blocked_stage="auth"``, the reason in
@@ -23,7 +29,7 @@ written to ``AskLog`` (no user, ``blocked_stage="auth"``, the reason in
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from ..audit_context import audit_context_from_token
@@ -41,12 +47,18 @@ TOOL_DESCRIPTION = (
 
 NO_TOKEN = "This request carries no access token."
 WRONG_RESOURCE = "This access token was not issued for this server."
+WRONG_ISSUER = "This access token was not issued by a trusted authorization server."
 NO_USER = "This access token does not belong to an active user of this site."
 
 UserResolver = Callable[[Any], Any]
 
 # Why a call was refused before a user was known; stored in AskLog.error_detail.
-REFUSAL_REASONS = {NO_TOKEN: "no_token", WRONG_RESOURCE: "wrong_resource", NO_USER: "no_user"}
+REFUSAL_REASONS = {
+    NO_TOKEN: "no_token",
+    WRONG_RESOURCE: "wrong_resource",
+    WRONG_ISSUER: "wrong_issuer",
+    NO_USER: "no_user",
+}
 # The question text of an unauthenticated call is capped before it is stored.
 REFUSED_QUESTION_MAX = 2000
 
@@ -55,20 +67,44 @@ def _canonical(url: Any) -> str:
     return str(url or "").strip().rstrip("/")
 
 
+def _token_issuer(access_token: Any) -> str:
+    """The issuer the verifier reported: ``issuer`` attribute, else the ``iss`` claim."""
+    issuer = getattr(access_token, "issuer", None)
+    if not issuer:
+        issuer = (getattr(access_token, "claims", None) or {}).get("iss")
+    return _canonical(issuer)
+
+
+def _issuer_set(expected_issuers: Iterable[str] | None) -> frozenset[str] | None:
+    if expected_issuers is None:
+        return None
+    return frozenset(c for c in (_canonical(i) for i in expected_issuers) if c)
+
+
 def user_for_access_token(
-    access_token: Any, *, resource_server_url: str, resolve_user: UserResolver
+    access_token: Any,
+    *,
+    resource_server_url: str,
+    resolve_user: UserResolver,
+    expected_issuers: Iterable[str] | None = None,
 ) -> Any:
     """Return the active Django user for ``access_token`` or raise ``AskScopeError``.
 
     ``access_token`` is the SDK's ``AccessToken`` (any object with ``resource``
     works). Its ``resource`` must name this server: a token minted for another
     API is refused even if its signature is valid (no token passthrough).
+    With ``expected_issuers``, the token's issuer must be one of them (exact
+    match after removing a trailing slash); a token with no issuer is refused.
+    ``None`` skips the issuer check.
     """
     if access_token is None:
         raise AskScopeError(NO_TOKEN)
     expected = _canonical(resource_server_url)
     if not expected or _canonical(getattr(access_token, "resource", None)) != expected:
         raise AskScopeError(WRONG_RESOURCE)
+    trusted = _issuer_set(expected_issuers)
+    if trusted is not None and _token_issuer(access_token) not in trusted:
+        raise AskScopeError(WRONG_ISSUER)
     try:
         user = resolve_user(access_token)
     except Exception:  # a broken resolver must never fall through to a default user
@@ -88,11 +124,15 @@ def call_ask_tool_for_token(
     resource_server_url: str,
     resolve_user: UserResolver,
     agent_profile: str | None = None,
+    expected_issuers: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Resolve the token's user, then run the ``ask`` tool as that user."""
     try:
         user = user_for_access_token(
-            access_token, resource_server_url=resource_server_url, resolve_user=resolve_user
+            access_token,
+            resource_server_url=resource_server_url,
+            resolve_user=resolve_user,
+            expected_issuers=expected_issuers,
         )
     except AskError as exc:
         _audit_token_refusal(arguments, access_token, exc)
@@ -174,11 +214,18 @@ def build_http_server(
     required_scopes: list[str] | None = None,
     name: str = "django-ask-ai",
     agent_profile: str | None = None,
+    expected_issuers: Iterable[str] | None = None,
 ) -> Any:
     """Return an ``mcp`` SDK server whose ``ask`` tool runs as each token's user.
 
     With ``agent_profile`` every call on this endpoint is narrowed to that
     ASK_AI["AGENT_PROFILES"] entry, whoever the token's user is.
+
+    ``expected_issuers`` lists the authorization servers whose tokens may
+    name a user here. Left out, it defaults to ``[issuer_url]`` when
+    ``resolve_user`` is the built-in ``username_from_subject`` (which trusts
+    ``sub`` blindly) and to no issuer check for your own resolver. An empty
+    list is a configuration error.
 
     Serve it with ``server.run("streamable-http")`` or mount
     ``server.streamable_http_app()`` in your ASGI app. There is no
@@ -196,6 +243,16 @@ def build_http_server(
     from ..context.agent_profiles import require_agent_profile
 
     require_agent_profile(agent_profile)
+
+    if expected_issuers is None and resolve_user is username_from_subject:
+        expected_issuers = [issuer_url]
+    if expected_issuers is not None:
+        expected_issuers = sorted(_issuer_set(expected_issuers) or ())
+        if not expected_issuers:
+            raise ImproperlyConfigured(
+                "expected_issuers is empty: no token could ever be accepted. "
+                "List the issuers you trust, or leave it out."
+            )
 
     server_class = _load_server_class()
     from asgiref.sync import sync_to_async
@@ -222,6 +279,7 @@ def build_http_server(
             resource_server_url=resource_server_url,
             resolve_user=resolve_user,
             agent_profile=agent_profile,
+            expected_issuers=expected_issuers,
         )
 
     return server

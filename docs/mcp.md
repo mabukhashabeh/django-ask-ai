@@ -72,10 +72,11 @@ server.run("streamable-http")               # or mount server.streamable_http_ap
 | --- | --- | --- |
 | Validate the token, answer 401 with `WWW-Authenticate: Bearer resource_metadata=...` | the `mcp` SDK, with your `TokenVerifier` | no token, bad signature, expired, missing scope |
 | Check the token was issued for *this* server (RFC 8707 resource / audience) | django-ask-ai, on every call | `AccessToken.resource` is missing or names another server |
+| Check the token comes from a trusted issuer (when `expected_issuers` applies) | django-ask-ai, on every call | the issuer is missing or not in the list |
 | Map the token to a Django user | your `resolve_user(access_token)` | it returns `None`, raises, or returns an inactive or anonymous user |
 | Run `ask` with that user's Groups and permissions | the normal pipeline | the usual validator and permission rules |
 | Audit | `AskLog` with `surface="mcp_http"`, that user, the token's `client_id`, `token_subject` and `token_issuer` | — |
-| Audit refusals | `AskLog` with no user, `blocked_stage="auth"`, `error_detail` = `no_token`, `wrong_resource` or `no_user`, plus the token's `client_id`, `token_subject` and `token_issuer` | — |
+| Audit refusals | `AskLog` with no user, `blocked_stage="auth"`, `error_detail` = `no_token`, `wrong_resource`, `wrong_issuer` or `no_user`, plus the token's `client_id`, `token_subject` and `token_issuer` | — |
 
 Rules worth knowing:
 
@@ -103,6 +104,20 @@ Rules worth knowing:
   only per issuer, so with more than one identity provider the pair
   (`token_issuer`, `token_subject`) is what identifies the person. Set
   `AccessToken.claims["iss"]` in your `TokenVerifier` to have it recorded.
+- `expected_issuers` lists the authorization servers whose tokens may name a
+  user. A token from any other issuer, or with no issuer, is refused before
+  `resolve_user` runs and audited as `wrong_issuer`. Issuers match exactly
+  (a trailing slash is ignored; `https://login.example.com.evil.test` does not
+  match `https://login.example.com`).
+  - With the built-in `username_from_subject` resolver it defaults to
+    `[issuer_url]`, so a second identity provider your verifier happens to
+    accept cannot log in as a local username. Your verifier must then set
+    `claims["iss"]`.
+  - With your own resolver there is no default check; pass the list when your
+    verifier accepts tokens from more than one issuer.
+  - An empty list raises `ImproperlyConfigured`.
+  - `call_ask_tool_for_token(..., expected_issuers=[...])` does the same
+    without the SDK.
 
 ## Narrowing the tool with an agent profile
 
@@ -130,7 +145,7 @@ tool argument cannot set it. An unknown profile stops the server at start-up.
 - The stdio tool (`manage.py ask_mcp`) leaves `client_id` empty: a stdio client
   only names itself, which is not proof of identity.
 - Calls refused before a user is known (no token, a token for another
-  server, an unknown or inactive user) are written to `AskLog` with no user,
+  server or from an untrusted issuer, an unknown or inactive user) are written to `AskLog` with no user,
   `blocked_stage="auth"` and the reason in `error_detail`. Requests whose token
   fails verification never reach the tool: the SDK answers 401, so those stay
   in your web server or authorization server logs. Find refusals with

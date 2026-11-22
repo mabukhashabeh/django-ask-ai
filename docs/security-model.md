@@ -52,6 +52,8 @@ single passing entry fails the build, and the corpus only grows.
 generated expression, token counts, duration, block stage, and error class.
 Token-authenticated surfaces (MCP over HTTP) also record the OAuth
 `client_id`, the token subject and its issuer, never the token itself.
+Tokens from an issuer outside `expected_issuers` are refused before the
+user is resolved (on by default for the built-in `username_from_subject`).
 Prompt/response bodies are stored only with `AUDIT_STORE_PROMPTS = True`.
 The admin view is read-only.
 
