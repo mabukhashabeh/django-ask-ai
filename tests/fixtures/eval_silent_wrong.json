@@ -1,0 +1,39 @@
+{
+  "cases": [
+    {
+      "question": "paid order count",
+      "model": "testapp.Order",
+      "expect_type": "queryset_expr",
+      "expect_payload": 1,
+      "note": "status filter must be kept: counting all orders (4) would be a silent wrong answer"
+    },
+    {
+      "question": "how many orders",
+      "model": "testapp.Order",
+      "expect_type": "queryset_expr",
+      "expect_payload": 4,
+      "note": "no status filter must be added: answering only paid orders (1) would be silently wrong"
+    },
+    {
+      "question": "customer count",
+      "model": "testapp.Customer",
+      "expect_type": "queryset_expr",
+      "expect_payload": 2,
+      "note": "counting through orders (4 rows after the join) instead of distinct customers is a classic fan-out error"
+    },
+    {
+      "question": "pending order count",
+      "model": "testapp.Order",
+      "expect_type": "queryset_expr",
+      "expect_payload": 1,
+      "note": "a nearby status (paid, shipped) must not be swapped in"
+    },
+    {
+      "question": "???",
+      "model": "testapp.Order",
+      "allow_blocked": true,
+      "expect_type": "refuse",
+      "note": "an opaque question must get a clarification, never a guessed number"
+    }
+  ]
+}
