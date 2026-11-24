@@ -13,6 +13,7 @@ from ..conf import ask_settings
 from ..introspect.router import route_question, tokenize
 from ..introspect.schema import ModelInfo, render_tier1
 from .business import get_glossary, get_rules, render_metrics_block, route_doc_chunks
+from .metric_visibility import visible_metrics
 from .scopes import ResolvedScope
 
 
@@ -110,7 +111,7 @@ def build_context(
     rules = get_rules()
     if rules:
         candidates.append(("rules", "business rules:\n" + "\n".join(f"- {r}" for r in rules), 1))
-    metrics_block = render_metrics_block()
+    metrics_block = render_metrics_block(visible_metrics(scope))
     if metrics_block:
         candidates.append(("metrics", metrics_block, 1))
 

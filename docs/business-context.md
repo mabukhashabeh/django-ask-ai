@@ -66,6 +66,15 @@ every matching ask (any language alias) replays the validated expression
 without calling the LLM. Certify ad-hoc successful asks from the AskLog admin
 action to grow the same library from real usage.
 
+**Metrics follow the caller's scope.** A metric is listed to a caller (clarify
+topics, the metrics block in the LLM prompt, `GET /ask/capabilities/`
+suggestions) only when they could run it: its model is visible to them and
+its expression names no field their scope or agent profile excludes. With
+`"exclude": ["total"]`, a `revenue` metric over `Sum("total")` is neither
+offered nor described to that caller; `total_orders` still is. Running it was
+already refused by the validator; this keeps its name and description from
+telling the caller that the hidden figure exists.
+
 ## Helping non-technical users discover the project
 
 The admin panel advertises **learning-first suggestion chips** for the model
@@ -86,8 +95,8 @@ understanding it before typing anything. They are built deterministically
    questions, offered *after* the learning ones.
 
 The project-wide `GET /ask/capabilities/` endpoint returns the broader
-"what can this project answer?" menu (a sample per model plus the full metric
-and certified-question catalogue) for building your own onboarding UI.
+"what can this project answer?" menu (a sample per model plus the metrics
+the caller may see and the certified-question catalogue) for building your own onboarding UI.
 
 The single biggest lever for non-technical discovery is host content: rich
 `ask_business` lines, a glossary, `rules`, metrics with **human** descriptions,

@@ -48,7 +48,9 @@ lookups, `values()`/`order_by()`, `F()`, aggregates, and the string arguments
 of `Coalesce`, `Concat` and `Cast` (which Django reads as field references).
 Lookups must be keyword arguments: `(lookup, value)` tuples passed to `Q()`,
 `filter()` or `exclude()` are refused, because they would bypass the same
-check.
+check. Governed metrics (`ASK_CONTEXT["metrics"]`) whose expression names an
+excluded field, or whose model is hidden, are not listed to that caller
+either (see [business context](business-context.md)).
 
 ### `data` — full vs aggregates_only
 
