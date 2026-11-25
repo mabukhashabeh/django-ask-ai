@@ -74,6 +74,30 @@ DEFAULTS: dict[str, Any] = {
     "AUDIT": True,
     "AUDIT_STORE_PROMPTS": False,
     "PII_FIELD_NAMES": ["email", "phone", "ssn", "iban", "card", "password", "token"],
+    # Secrets and identity documents, matched as whole snake_case words (so
+    # "otp" hides "otp_secret" but not "footprint"). Multi-word entries match
+    # consecutive words: "api_key" hides "stripe_api_key". [] turns it off.
+    "SENSITIVE_FIELD_NAMES": [
+        "secret",
+        "api_key",
+        "apikey",
+        "private_key",
+        "session_key",
+        "session_data",
+        "salt",
+        "otp",
+        "totp",
+        "mfa",
+        "jwt",
+        "cvv",
+        "cvc",
+        "pin",
+        "passport",
+        "national_id",
+        "tax_id",
+        "date_of_birth",
+        "dob",
+    ],
     # surfaces
     "API_THROTTLE_RATE": "30/min",
     "SCHEDULES": [],

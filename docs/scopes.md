@@ -41,7 +41,11 @@ if `auth.User` isn't in the scope.
 
 Plain field names or `relation__field` paths. Combined with the built-in
 PII heuristics (`PII_FIELD_NAMES` matches `email`, `phone`, `ssn`, `token`,
-… by substring) and per-model `ask_exclude`.
+… by substring), the secret-name list (`SENSITIVE_FIELD_NAMES` matches
+`secret`, `api_key`, `session_data`, `salt`, `otp`, `cvv`, `passport`,
+`date_of_birth`, … as whole snake_case or camelCase words, so `otp` hides
+`otp_secret` but not `footprint`) and per-model `ask_exclude`.
+Setting `SENSITIVE_FIELD_NAMES` replaces the default list; `[]` turns it off.
 
 An excluded field is refused wherever the generated expression names it:
 lookups, `values()`/`order_by()`, `F()`, aggregates, and the string arguments
