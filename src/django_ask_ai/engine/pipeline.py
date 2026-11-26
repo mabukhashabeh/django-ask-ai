@@ -30,6 +30,7 @@ from ..providers.router import complete_for_task
 from . import guardrails
 from .outputs import OUTPUT_JSON_SCHEMA, TypedOutput, parse_typed_output
 from .prompts import get_prompts
+from .receipt import AnswerReceipt, build_receipt
 from .validator import QuerysetValidator
 
 
@@ -66,6 +67,8 @@ class AskResult:
     citations: list[dict[str, str]] = field(default_factory=list)
     follow_ups: list[str] = field(default_factory=list)  # Why? drill-downs
     needs_confirmation: bool = False
+    # what the query behind the answer counted (see engine/receipt.py)
+    receipt: AnswerReceipt | None = None
 
     def to_public_dict(self) -> dict[str, Any]:
         """Envelope for API/widget responses (no internals)."""
@@ -89,6 +92,8 @@ class AskResult:
             payload["follow_ups"] = list(self.follow_ups)
         if self.needs_confirmation:
             payload["needs_confirmation"] = True
+        if self.receipt is not None and not self.blocked:
+            payload["receipt"] = self.receipt.to_dict()
         return payload
 
 
@@ -1161,7 +1166,12 @@ class Pipeline:
             condition_only=resolved.condition_only_field_names(),
             aggregate_only=resolved.aggregate_only_field_names(),
         )
+        assumptions: list[str] = []
         expr_value = self._anchor_dangling_chain(output.value, model, allowed_models)
+        if expr_value != output.value and model is not None:
+            assumptions.append(
+                f"Started the query from {model.__name__} (the model you asked from)."
+            )
         result.generated_expression = expr_value
         try:
             self._check_temporal_intent(question, expr_value)
@@ -1186,6 +1196,7 @@ class Pipeline:
                 ) from exc
             expr_value = fixed
             result.generated_expression = expr_value
+            assumptions.append("Added a date filter for the time words in the question.")
 
         excluded = resolved.output_hidden_field_names()
         for model_cls in allowed_models.values():
@@ -1203,14 +1214,44 @@ class Pipeline:
         result.generated_expression = validated
         if return_qs and queryset is not None:
             result.queryset = queryset
+            result.receipt = self._receipt(validated, resolved, result, None, assumptions)
             return
 
         result.payload = execution.payload
         result.cost_estimate = execution.estimated_cost or 0.0
 
+        kind = execution.kind if execution is not None else ""
+        row_count = execution.row_count if execution is not None else None
+        if kind == "collapsed_count":
+            assumptions.append(
+                f"More than {ask_settings.MAX_ROWS} rows matched; the answer shows the count only."
+            )
         if resolved.data_mode == "aggregates_only" and execution.kind == "rows":
             count = execution.row_count or 0
             result.payload = {"row_count": count, "note": "aggregates-only scope"}
+            assumptions.append("Your scope returns counts only; the rows were reduced to a count.")
+        result.receipt = self._receipt(validated, resolved, result, row_count, assumptions)
+
+    @staticmethod
+    def _receipt(
+        expression: str,
+        resolved: ResolvedScope,
+        result: AskResult,
+        row_count: int | None,
+        assumptions: list[str],
+    ) -> AnswerReceipt | None:
+        """Describe the validated query; a receipt failure never fails the answer."""
+        try:
+            return build_receipt(
+                expression,
+                scope=resolved.name,
+                row_filter=resolved.row_filter is not None,
+                row_count=row_count,
+                source=result.library_source or "generated",
+                assumptions=assumptions,
+            )
+        except Exception:  # pragma: no cover - defensive: receipts are advisory
+            return None
 
     # day-level time words across scripts; a wrong-window count is a silent
     # lie, so a temporal question must produce a temporally filtered query

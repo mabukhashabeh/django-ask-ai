@@ -71,10 +71,38 @@ Returned by every ask. Fields:
 | `traces` | `list[StageTrace]` | Per-stage name/duration/ok for debugging |
 | `audit_id` | `int \| None` | PK of the `AskLog` row |
 | `scope` | `str` | Scope name the question ran under |
+| `receipt` | `AnswerReceipt \| None` | What the query behind a data answer counted (see below); `None` for blocked, cached and non-data answers |
 
 `result.to_public_dict()` returns the sanitized envelope used by the API
 and widget (no expressions, no traces) — use it when passing results to
 end users.
+
+### Answer receipt
+
+A data answer can be wrong without any error: the model takes one reading
+of an ambiguous question ("orders" meaning paid orders only, or this month
+only) and returns a confident number. `result.receipt` shows the reading
+that was taken, so the person asking can check it.
+
+The receipt is built from the validated ORM expression with Python's `ast`
+module. It never repeats the model's explanation, so it cannot list a
+filter the query does not contain.
+
+| Field | Meaning |
+|---|---|
+| `model` | Root model, e.g. `Order` |
+| `filters` | Every condition, e.g. `status = 'paid'`, `NOT status = 'cancelled'`, `created_at >= timezone.now() - timedelta(days=30)` |
+| `period` | The subset of `filters` about time (date parts, `timezone`, `timedelta`, …) |
+| `grouping` / `fields` | `values()` fields before `annotate()` (grouping) or returned as columns |
+| `aggregation` | `count()`, `n = Count('id')`, `t = Sum('total')`, … |
+| `ordering` / `limit` / `modifiers` | `order_by()` fields, a slice such as `first 5`, `distinct` |
+| `scope` / `row_filter` | Scope name, and whether its row filter narrowed the rows |
+| `row_count` | Rows returned or matched (`None` for a single value) |
+| `source` | `generated`, or the library that answered (`certified`, `metric`, …) |
+| `assumptions` | Steps the pipeline added, e.g. a date filter for "today", or "more than MAX_ROWS rows matched; the answer shows the count only" |
+
+`to_public_dict()` includes it as `receipt` (lists instead of tuples).
+The scope's row filter itself is never shown, only that one applied.
 
 ---
 
