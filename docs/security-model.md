@@ -33,7 +33,18 @@ round-trip where the model sees its own error.
 - Model names, field names/types, choices, `help_text`, docstrings,
   `ask_business` notes, your glossary and rules, routed doc chunks.
 - For `instance.ask_about()`: that single record's values, PII-stripped —
-  the one deliberate row-value exception, opted into per call.
+  the one deliberate row-value exception, opted into per call. The record
+  is filtered like a query result: scope excludes and condition-only /
+  aggregate-only fields are left out, and so is any relation (forward or
+  reverse) to a model the user's scope cannot see, including models without
+  `view_<model>` permission. A record of a model the scope cannot see is
+  not rendered at all. `explain_record()` applies the same rules and refuses
+  ("I can't describe this record for you.") when the record's model is
+  hidden or the user's scope cannot be resolved.
+- Hidden and nonexistent names get the same refusal: a field or model that
+  is excluded, PII, outside the scope or behind a missing view permission is
+  reported exactly like a name that does not exist, to the user and to the
+  model in the repair round (`tests/security/test_no_existence_oracle.py`).
 - **Never**: source code, settings values, connection strings, excluded or
   PII fields, models outside the scope, or query result rows beyond the
   capped/stripped payload used to phrase the answer.

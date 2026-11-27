@@ -1553,10 +1553,16 @@ def _label_breakdown_rows(question: str, rows: list) -> str | None:
 
 
 def _render_instance_context(instance: Any, resolved: ResolvedScope) -> str:
-    """The single row-value exception: one PII-stripped record for ask_about."""
-    from ..introspect.schema import get_excluded_fields
+    """The single row-value exception: one PII-stripped record for ask_about.
 
-    excluded = get_excluded_fields(type(instance)) | resolved.output_hidden_field_names()
+    Relations to models the scope cannot see are left out, and a record of a
+    model the scope cannot see is not rendered at all (see record_visibility).
+    """
+    from .record_visibility import hidden_record_fields, record_model_visible
+
+    if not record_model_visible(instance, resolved):
+        return ""
+    excluded = hidden_record_fields(instance, resolved)
     values = []
     for f in instance._meta.concrete_fields:
         if f.name in excluded:

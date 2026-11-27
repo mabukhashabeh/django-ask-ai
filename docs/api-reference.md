@@ -120,7 +120,8 @@ class Order(AskMixin, models.Model):
 - `Order.objects.ask(question, *, user=None, scope=None, return_qs=False)`
   — anchored ask; the model is guaranteed to be in context.
 - `instance.ask_about(question, *, user=None, scope=None)` — single-record
-  ask; the instance is serialized PII-stripped into context.
+  ask; the instance is serialized PII-stripped into context, without
+  relations to models the user's scope cannot see.
 
 `AskManager` / `AskQuerySet` are exported for composing with existing
 custom managers (`AskManager.from_queryset(MyQuerySet)` style).
