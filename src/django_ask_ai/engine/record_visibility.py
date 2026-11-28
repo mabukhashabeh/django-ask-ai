@@ -10,7 +10,9 @@ the same things the query surfaces hide:
 - relations (forward or reverse) whose target model the scope cannot see,
   because of its schema list, an agent profile, or a missing
   ``view_<model>`` permission. Rendering such a relation would show the
-  related object's ``str()``, a value the same user is refused via ``ask()``.
+  related object's ``str()``, a value the same user is refused via ``ask()``;
+- the record itself when it lies outside the scope's ``row_filter`` or the
+  project's object-permission filter (``record_in_scope``).
 """
 
 from __future__ import annotations
@@ -48,3 +50,32 @@ def hidden_record_fields(instance: Any, resolved: ResolvedScope) -> set[str]:
         else:
             hidden.add(f.name)
     return hidden
+
+
+def record_in_scope(instance: Any, resolved: ResolvedScope, user: Any) -> bool:
+    """True when the record is one of the rows the user may query.
+
+    The query surfaces wrap every queryset with the scope's ``row_filter``
+    and, for models listed under ``ASK_AI["OBJECT_PERMISSIONS"]``, the
+    project's object filter. A single record shown on a record surface must
+    pass the same two filters, or it would describe a row that ``ask()``
+    never returns to this user. Fails closed: an unsaved record, or a row
+    filter that cannot be applied to the record's model, is not in scope.
+    """
+    from django.core.exceptions import FieldError
+
+    from ..conf import ask_settings
+    from .object_permissions import apply_object_filter, guarded_models, is_active
+
+    model = type(instance)
+    filtered = resolved.row_filter is not None or (is_active(user) and model in guarded_models())
+    if not filtered:
+        return True
+    if instance.pk is None:
+        return False
+    try:
+        queryset = resolved.apply_row_filter(model._default_manager.all(), user)
+        queryset = apply_object_filter(queryset, user)
+        return bool(queryset.using(ask_settings.DATABASE_ALIAS).filter(pk=instance.pk).exists())
+    except FieldError:
+        return False

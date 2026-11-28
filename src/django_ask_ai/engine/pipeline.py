@@ -399,6 +399,7 @@ class Pipeline:
                 instance,
                 session,
                 result.intent,
+                user,
             )
             # Decision asks: feed KB into the translate prompt (not for pure data).
             if kb_snippets and result.intent == "decision":
@@ -841,6 +842,7 @@ class Pipeline:
         instance: Any,
         session: Any = None,
         intent: str = "",
+        user: Any = None,
     ) -> BuiltContext:
         # Docs belong to the KB path (knowledge/decision providers), not data/ORM.
         include_docs = intent in {"knowledge", "decision"}
@@ -863,7 +865,7 @@ class Pipeline:
                 "question clearly names a different model.\n\n" + context.text
             )
         if instance is not None:
-            context.text += _render_instance_context(instance, resolved)
+            context.text += _render_instance_context(instance, resolved, user)
         if not context.matched_models:
             # follow-up questions ("and again?") may not name any model; with
             # conversation history the translate stage has enough to go on
@@ -1552,15 +1554,19 @@ def _label_breakdown_rows(question: str, rows: list) -> str | None:
     return None
 
 
-def _render_instance_context(instance: Any, resolved: ResolvedScope) -> str:
+def _render_instance_context(instance: Any, resolved: ResolvedScope, user: Any = None) -> str:
     """The single row-value exception: one PII-stripped record for ask_about.
 
-    Relations to models the scope cannot see are left out, and a record of a
-    model the scope cannot see is not rendered at all (see record_visibility).
+    Relations to models the scope cannot see are left out, and a record is
+    not rendered at all when its model is hidden from the scope or the row
+    lies outside the scope's row filter / object permissions (see
+    record_visibility).
     """
-    from .record_visibility import hidden_record_fields, record_model_visible
+    from .record_visibility import hidden_record_fields, record_in_scope, record_model_visible
 
     if not record_model_visible(instance, resolved):
+        return ""
+    if not record_in_scope(instance, resolved, user):
         return ""
     excluded = hidden_record_fields(instance, resolved)
     values = []

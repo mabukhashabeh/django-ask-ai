@@ -87,7 +87,11 @@ def explain_record(
     from ..context.scopes import resolve_scope_for_user
     from ..exceptions import AskError
     from .formatter import format_answer
-    from .record_visibility import hidden_record_fields, record_model_visible
+    from .record_visibility import (
+        hidden_record_fields,
+        record_in_scope,
+        record_model_visible,
+    )
 
     # fail closed: without a scope we cannot know what to hide
     try:
@@ -95,6 +99,8 @@ def explain_record(
     except AskError:
         return RECORD_REFUSAL
     if not record_model_visible(instance, resolved):
+        return RECORD_REFUSAL
+    if not record_in_scope(instance, resolved, user):
         return RECORD_REFUSAL
     excluded = hidden_record_fields(instance, resolved)
 

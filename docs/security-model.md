@@ -38,9 +38,12 @@ round-trip where the model sees its own error.
   aggregate-only fields are left out, and so is any relation (forward or
   reverse) to a model the user's scope cannot see, including models without
   `view_<model>` permission. A record of a model the scope cannot see is
-  not rendered at all. `explain_record()` applies the same rules and refuses
-  ("I can't describe this record for you.") when the record's model is
-  hidden or the user's scope cannot be resolved.
+  not rendered at all, and neither is a record outside the scope's
+  `row_filter` or the `OBJECT_PERMISSIONS` filter: the row must be one that
+  `ask()` could return to the same user. `explain_record()` applies the same
+  rules and refuses ("I can't describe this record for you.") when the
+  record's model is hidden, the row is outside the user's row filter or
+  object permissions, or the user's scope cannot be resolved.
 - Hidden and nonexistent names get the same refusal: a field or model that
   is excluded, PII, outside the scope or behind a missing view permission is
   reported exactly like a name that does not exist, to the user and to the
