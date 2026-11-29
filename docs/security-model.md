@@ -60,6 +60,23 @@ access is rejected at both the string and AST level. The injection corpus
 (`tests/security/corpus.txt`, 150+ hostile expressions) runs in CI — a
 single passing entry fails the build, and the corpus only grows.
 
+## Entry points
+
+Every way into the engine is listed in
+`tests/security/test_entry_point_coverage.py`, and an AST scan fails the
+build when a new call to `Pipeline().run`, `Pipeline()._replay_library` or
+`explain_record` appears that is not listed there.
+
+| Kind | Entry points | Who picks the scope |
+| --- | --- | --- |
+| User-bound | `ask()`, `Model.objects.ask()`, `instance.ask_about()`, `explain_record()` / `ask_explain_record()`, widget view, DRF `AskView`, admin ask + explain, MCP stdio (`call_ask_tool`), MCP HTTP (via `call_ask_tool`) | The signed-in user's Groups and permissions; must pass `user=` |
+| Operator | `manage.py ask_ai` (REPL), `manage.py ask_eval`, scheduled asks, anomaly snapshots | Server configuration or the CLI; must pass `user=None` literally |
+
+The same scenarios run through every user-bound surface: the scope's row
+filter applies, a model outside the scope is refused and never shown, and
+a `scope` or `user` sent in the request payload is ignored (or refused, on
+MCP). Record surfaces refuse a record outside the user's rows.
+
 ## Auditing
 
 `AskLog` records user, scope, surface, question (+hash), output type,
