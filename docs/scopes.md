@@ -245,7 +245,12 @@ tools take it as a server setting (`manage.py ask_mcp --agent-profile`,
 
 ## Resolution order
 
-1. Explicit override (`scope="..."`) — only trusted surfaces (REPL, your code).
+1. Explicit override (`scope="..."`) — only for trusted calls without a user
+   (REPL `--scope`, schedules, `ask_eval`, your code with `user=None`). With a
+   signed-in user the override must name the scope that user already has;
+   any other name raises `AskScopeError`, so `scope=` can never widen what a
+   user sees or drop their row filter. To narrow a user's scope, use an
+   agent profile (below).
 2. The Group name that matches a configured scope, for authenticated users.
 3. `default` for superusers.
 4. Anyone else: `AskScopeError` — access is opt-in, never accidental.

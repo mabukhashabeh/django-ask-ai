@@ -278,12 +278,23 @@ def _matches_any(info: ModelInfo, entries: Any) -> bool:
 def _resolve_scope(user: Any, override: str | None = None) -> ResolvedScope:
     """Resolve the scope from the user's Django Groups.
 
-    Priority: explicit override (trusted surfaces only, e.g. REPL --scope) >
-    the one group name that matches a configured scope (ties broken by
-    ASK_AI["SCOPE_PRIORITY"], otherwise refused) > "default" for
+    Priority: explicit override (trusted calls without a user, e.g. REPL
+    --scope) > the one group name that matches a configured scope (ties
+    broken by ASK_AI["SCOPE_PRIORITY"], otherwise refused) > "default" for
     superusers. Regular users with no matching group get AskScopeError —
     access is opt-in, never accidental.
+
+    With a signed-in user an override never replaces the user's own scope:
+    it is accepted only when it names that scope, otherwise AskScopeError.
     """
+    if override is not None and getattr(user, "is_authenticated", False):
+        own = _resolve_scope(user)
+        if override != own.name:
+            raise AskScopeError(
+                "A scope override cannot replace a signed-in user's scope.",
+                requested=override,
+            )
+        return own
     if override is not None:
         return build_scope(override)
 

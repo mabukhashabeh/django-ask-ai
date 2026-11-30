@@ -78,4 +78,5 @@ def test_explicit_opt_out_keeps_old_behaviour(validator, django_user_model, shop
     user = _user_with(django_user_model)
     with override_settings(ASK_AI=OPT_OUT):
         assert _run("Order.objects.count()", validator, user) == 4
-        assert resolve_scope_for_user(user, override="default").permission_user is None
+        root = django_user_model.objects.create_superuser("root", password="pw")
+        assert resolve_scope_for_user(root, override="default").permission_user is None
