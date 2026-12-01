@@ -54,6 +54,9 @@ class AskLog(models.Model):
     token_subject = models.CharField(max_length=255, blank=True)
     # ``sub`` is unique only per issuer, so the issuer is kept beside it.
     token_issuer = models.CharField(max_length=255, blank=True)
+    # The answer receipt (engine/receipt.py): the reading of the question the
+    # answer took. None for blocked, cached and non-data answers.
+    receipt = models.JSONField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]

@@ -1745,9 +1745,20 @@ def _write_audit(
             client_id=getattr(context, "client_id", "") or "",
             token_subject=getattr(context, "token_subject", "") or "",
             token_issuer=getattr(context, "token_issuer", "") or "",
+            receipt=_receipt_for_audit(result),
         )
         return log.pk
     except Exception:  # noqa: BLE001 - auditing must never break answering
+        return None
+
+
+def _receipt_for_audit(result: AskResult) -> dict | None:
+    """The receipt as stored on AskLog; None when blocked or not serialisable."""
+    if result.receipt is None or result.blocked:
+        return None
+    try:
+        return result.receipt.to_dict()
+    except Exception:  # noqa: BLE001 - a bad receipt must not cost the audit row
         return None
 
 

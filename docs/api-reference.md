@@ -103,6 +103,9 @@ filter the query does not contain.
 
 `to_public_dict()` includes it as `receipt` (lists instead of tuples).
 The scope's row filter itself is never shown, only that one applied.
+When auditing is on, the same dictionary is stored in `AskLog.receipt`
+(migration `0007_asklog_receipt`), so the audit log records what each
+answer counted, not only the expression that ran.
 
 ---
 
