@@ -73,6 +73,10 @@ DEFAULTS: dict[str, Any] = {
     # audit & privacy
     "AUDIT": True,
     "AUDIT_STORE_PROMPTS": False,
+    # Fail closed on auditing: refuse before any query when AskLog is
+    # unreachable, and withhold the answer when its AskLog row cannot be
+    # written. Off by default (a failed audit write is then only skipped).
+    "AUDIT_REQUIRED": False,
     "PII_FIELD_NAMES": ["email", "phone", "ssn", "iban", "card", "password", "token"],
     # Secrets and identity documents, matched as whole snake_case words (so
     # "otp" hides "otp_secret" but not "footprint"). Multi-word entries match
@@ -183,6 +187,17 @@ class AskAISettings:
             raise AskConfigError('ASK_AI["REQUIRE_VIEW_PERMISSION"] must be True or False.')
         self._validate_object_permissions()
         self._validate_agent_profiles()
+        self._validate_audit_required()
+
+    def _validate_audit_required(self) -> None:
+        merged = self._merged()
+        if not isinstance(merged["AUDIT_REQUIRED"], bool):
+            raise AskConfigError('ASK_AI["AUDIT_REQUIRED"] must be True or False.')
+        if merged["AUDIT_REQUIRED"] and not merged["AUDIT"]:
+            raise AskConfigError(
+                'ASK_AI["AUDIT_REQUIRED"] needs ASK_AI["AUDIT"] = True: '
+                "answers cannot require an audit row that is never written."
+            )
 
     def _validate_backends(self) -> None:
         backends = self._merged()["BACKENDS"]

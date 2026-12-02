@@ -131,6 +131,7 @@ With `--json` the same numbers are under `metrics.answer_accuracy`,
 | `STATEMENT_TIMEOUT_MS` | Hard ceiling (e.g. 4000–10000) |
 | `CACHE_ALIAS` | Redis/Memcached, not locmem |
 | `AUDIT` | Keep on; `AUDIT_STORE_PROMPTS` off unless required |
+| `AUDIT_REQUIRED` | `True` when every read must be accounted for: no audit row, no answer |
 | `CONTEXT_DOCS` | Handbook for policy asks only (never for pure counts) |
 | Provider | OpenRouter/OpenAI/Anthropic/Ollama; set `PROVIDER_TIMEOUT_S` ≥ 60 for large schemas |
 

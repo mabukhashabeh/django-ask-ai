@@ -217,3 +217,12 @@ class AskOutputError(AskError):
     def user_message(self) -> str:
         # Keep parse diagnostics in the exception/log; never show them in chat.
         return self.default_message
+
+
+class AskAuditError(AskError):
+    """Raised when AUDIT_REQUIRED is on and the audit log cannot be written."""
+
+    default_message = (
+        "I can't answer right now because this question could not be recorded "
+        "in the audit log. Please try again later."
+    )

@@ -130,6 +130,11 @@ class Pipeline:
         try:
             resolved = self._stage(result, "scope", self._resolve_scope, user, scope, agent_profile)
             result.scope = resolved.name
+            if ask_settings.AUDIT and ask_settings.AUDIT_REQUIRED:
+                # Fail closed: no reachable audit log, no data read.
+                result.blocked_stage = "audit"
+                self._stage(result, "audit", _probe_audit)
+                result.blocked_stage = ""
 
             from .intent import classify_intent, needs_knowledge_base
             from .normalize import (
@@ -1520,6 +1525,8 @@ class Pipeline:
             result.audit_id = _write_audit(
                 result, question, user, surface, getattr(self, "_audit_context", None)
             )
+            if result.audit_id is None and ask_settings.AUDIT_REQUIRED:
+                _withhold_unaudited(result)
         return result
 
 
@@ -1750,6 +1757,35 @@ def _write_audit(
         return log.pk
     except Exception:  # noqa: BLE001 - auditing must never break answering
         return None
+
+
+def _probe_audit() -> None:
+    """Raise AskAuditError when the AskLog table cannot be reached."""
+    from ..exceptions import AskAuditError
+
+    try:
+        from ..models import AskLog
+
+        AskLog.objects.exists()
+    except Exception as exc:  # any failure means no audit trail
+        raise AskAuditError(detail=type(exc).__name__) from exc
+
+
+def _withhold_unaudited(result: AskResult) -> None:
+    """Drop everything the caller could read from an answer with no audit row."""
+    from ..exceptions import AskAuditError
+
+    result.blocked = True
+    result.blocked_stage = "audit"
+    result.output_type = "refuse"
+    result.answer = AskAuditError().user_message
+    result.payload = None
+    result.queryset = None
+    result.chart = None
+    result.receipt = None
+    result.citations = []
+    result.follow_ups = []
+    result.needs_confirmation = False
 
 
 def _receipt_for_audit(result: AskResult) -> dict | None:
