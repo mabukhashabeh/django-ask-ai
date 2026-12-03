@@ -22,6 +22,7 @@ from ..conf import ask_settings
 from ..context.scopes import ResolvedScope
 from ..exceptions import AskValidationError
 from .combinators import refuse_combined_under_row_filter
+from .differencing import guard_enabled, policy_groups, refuse_differencing
 from .group_size import enforce_min_group_size, refuse_nested_policy_aggregates
 from .guardrails import ExecutionResult, execute_queryset, gate_cost, statement_timeout
 from .object_permissions import apply_object_filter, is_active, refuse_guarded_joins
@@ -231,12 +232,17 @@ def _run_queryset_expression(
         for kw in call.keywords
         if kw.arg is not None
     }
+    groups = None
     if peeled.terminal_attr == "aggregate":
         enforce_min_group_size(queryset, args, kwargs, scope)
+        if guard_enabled(scope, user):
+            groups = policy_groups(queryset, args, kwargs, scope) or None
+            refuse_differencing(groups or [], user, scope)
     method = getattr(queryset, peeled.terminal_attr)
     with statement_timeout():
         value = method(*args, **kwargs)
     result = execute_queryset(value, excluded_fields=excluded_fields, confirm=confirm)
+    result.aggregate_groups = groups
     result.estimated_cost = cost if cost is not None else result.estimated_cost
     return result, None, validated
 

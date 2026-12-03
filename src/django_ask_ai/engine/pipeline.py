@@ -69,6 +69,8 @@ class AskResult:
     needs_confirmation: bool = False
     # what the query behind the answer counted (see engine/receipt.py)
     receipt: AnswerReceipt | None = None
+    # rows behind released policy aggregates, for AskLog only (engine/differencing.py)
+    aggregate_groups: list[dict[str, Any]] | None = field(default=None, repr=False)
 
     def to_public_dict(self) -> dict[str, Any]:
         """Envelope for API/widget responses (no internals)."""
@@ -1226,6 +1228,7 @@ class Pipeline:
 
         result.payload = execution.payload
         result.cost_estimate = execution.estimated_cost or 0.0
+        result.aggregate_groups = execution.aggregate_groups
 
         kind = execution.kind if execution is not None else ""
         row_count = execution.row_count if execution is not None else None
@@ -1449,6 +1452,8 @@ class Pipeline:
             result.payload is None
             or result.blocked
             or result.cached
+            # a guarded policy aggregate must be checked per user, never replayed
+            or result.aggregate_groups
             or not isinstance(result.answer, str)
             or not result.answer.strip()
         ):
@@ -1753,6 +1758,7 @@ def _write_audit(
             token_subject=getattr(context, "token_subject", "") or "",
             token_issuer=getattr(context, "token_issuer", "") or "",
             receipt=_receipt_for_audit(result),
+            aggregate_groups=None if result.blocked else result.aggregate_groups,
         )
         return log.pk
     except Exception:  # noqa: BLE001 - auditing must never break answering
@@ -1783,6 +1789,7 @@ def _withhold_unaudited(result: AskResult) -> None:
     result.queryset = None
     result.chart = None
     result.receipt = None
+    result.aggregate_groups = None
     result.citations = []
     result.follow_ups = []
     result.needs_confirmation = False

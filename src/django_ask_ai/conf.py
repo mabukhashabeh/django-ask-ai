@@ -127,6 +127,7 @@ _SCOPE_KEYS = {
     "condition_only",
     "aggregate_only",
     "min_group_size",
+    "differencing_window",
 }
 
 
@@ -188,6 +189,7 @@ class AskAISettings:
         self._validate_object_permissions()
         self._validate_agent_profiles()
         self._validate_audit_required()
+        self._validate_differencing()
 
     def _validate_audit_required(self) -> None:
         merged = self._merged()
@@ -198,6 +200,23 @@ class AskAISettings:
                 'ASK_AI["AUDIT_REQUIRED"] needs ASK_AI["AUDIT"] = True: '
                 "answers cannot require an audit row that is never written."
             )
+
+    def _validate_differencing(self) -> None:
+        merged = self._merged()
+        for name, scope in merged["SCOPES"].items():
+            window = scope.get("differencing_window", 0)
+            if isinstance(window, bool) or not isinstance(window, int) or window < 0:
+                raise AskConfigError(
+                    f'ASK_AI["SCOPES"][{name!r}]["differencing_window"] must be a number '
+                    "of seconds >= 0 (0 turns the guard off)."
+                )
+            if window and not merged["AUDIT_REQUIRED"]:
+                raise AskConfigError(
+                    f'ASK_AI["SCOPES"][{name!r}]["differencing_window"] needs '
+                    'ASK_AI["AUDIT_REQUIRED"] = True: the guard compares against '
+                    "earlier answers in AskLog, so an answer must not be released "
+                    "without its audit row."
+                )
 
     def _validate_backends(self) -> None:
         backends = self._merged()["BACKENDS"]

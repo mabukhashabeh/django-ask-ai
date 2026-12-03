@@ -140,11 +140,46 @@ the check.
 },
 ```
 
-Known limit: a minimum group size does not stop differencing. The sum over a
+A minimum group size alone does not stop differencing. The sum over a
 team and the sum over the same team without one person are both large
-groups, and their difference is that person's value. Make identifying fields
-condition-only, keep `min_group_size` well above 1 for sensitive fields, and
-review `AskLog` for repeated near-identical aggregates.
+groups, and their difference is that person's value.
+
+### Differencing guard (opt-in)
+
+Set `differencing_window` (seconds, default `0` = off) on a scope to compare
+each policy aggregate with the ones already released to the same user:
+
+```python
+"hr_analysts": {
+    "schema": ["hr.Employee"],
+    "aggregate_only": ["salary"],
+    "min_group_size": 5,
+    "differencing_window": 7 * 24 * 3600,   # one week of history
+},
+```
+
+For every released aggregate over an aggregate-only field, the primary keys
+of the rows it combined are stored on that answer's `AskLog` row
+(`AskLog.aggregate_groups`; keys only, never values). Before a new one runs,
+its rows are compared with the user's earlier groups for the same scope,
+model and field inside the window. If the two sets differ by at least one
+but fewer than `min_group_size` rows, the question is refused
+(`AskValidationError`, pattern `differencing`, audited): "total salary" after
+"total salary without Alice" is refused. Asking about the same group again,
+or a group that differs by `min_group_size` rows or more, is allowed.
+Guarded aggregates are never served from the answer cache, so each one is
+checked for the user asking.
+
+It needs `ASK_AI["AUDIT_REQUIRED"] = True` (a configuration error
+otherwise): the history lives in `AskLog`, so no answer may be released
+without its row. Storage grows with group size: one key per row combined.
+
+Known limits: it compares pairs of answers, so a combination of three or
+more answers can still isolate a value; it compares one user's answers, so
+several users pooling their results are not detected; two requests that run
+at the same moment do not see each other; and only the 200 most recent
+earlier answers in the window are compared. Make identifying fields
+condition-only and keep `min_group_size` well above 1 for sensitive fields.
 
 ## Django view permissions (on by default)
 

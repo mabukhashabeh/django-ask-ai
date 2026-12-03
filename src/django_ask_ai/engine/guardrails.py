@@ -28,6 +28,8 @@ class ExecutionResult:
     estimated_cost: float | None = None
     cached: bool = False
     queryset: QuerySet | None = field(default=None, repr=False)
+    # released policy-aggregate groups for AskLog (engine/differencing.py)
+    aggregate_groups: list[dict[str, Any]] | None = None
 
 
 def _connection() -> Any:

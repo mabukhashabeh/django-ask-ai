@@ -57,6 +57,10 @@ class AskLog(models.Model):
     # The answer receipt (engine/receipt.py): the reading of the question the
     # answer took. None for blocked, cached and non-data answers.
     receipt = models.JSONField(null=True, blank=True)
+    # Rows combined by each released aggregate over an aggregate-only field,
+    # as primary keys only (engine/differencing.py). Set only when the scope
+    # has a differencing_window; None otherwise and for blocked answers.
+    aggregate_groups = models.JSONField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]

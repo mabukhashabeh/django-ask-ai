@@ -34,6 +34,8 @@ class ResolvedScope:
     aggregate_only_paths: set[str] = field(default_factory=set)
     # fewest values an aggregate over an aggregate-only field may combine
     min_group_size: int = DEFAULT_MIN_GROUP_SIZE
+    # seconds of a user's released policy aggregates to compare against (0 = off)
+    differencing_window: int = 0
     row_filter: Callable[[Any], Any] | None = None
     code_answers: bool = False
     description: str = ""
@@ -230,6 +232,7 @@ def build_scope(name: str) -> ResolvedScope:
         condition_only_paths=set(cfg.get("condition_only", []) or []),
         aggregate_only_paths=set(cfg.get("aggregate_only", []) or []),
         min_group_size=int(cfg.get("min_group_size", DEFAULT_MIN_GROUP_SIZE)),
+        differencing_window=int(cfg.get("differencing_window", 0)),
         row_filter=_load_row_filter(cfg.get("row_filter"), name),
         code_answers=bool(cfg.get("code_answers", False)),
         description=str(cfg.get("description", "")),

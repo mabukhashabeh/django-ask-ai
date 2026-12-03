@@ -98,6 +98,11 @@ pipeline checks that `AskLog` is reachable before any data is read (and
 refuses with `blocked_stage="audit"` if not), and an answer whose `AskLog`
 row could not be written is withheld (no text, rows, queryset, chart or
 receipt). It needs `AUDIT = True`.
+Scopes with a `differencing_window` also store, per released aggregate over
+an aggregate-only field, the primary keys of the rows it combined
+(`AskLog.aggregate_groups`), and refuse a later aggregate whose rows differ
+from one of them by fewer than `min_group_size` (see
+[scopes](scopes.md#differencing-guard-opt-in)).
 The admin view is read-only.
 
 ## Threat notes
