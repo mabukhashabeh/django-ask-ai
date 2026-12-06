@@ -216,6 +216,8 @@ LOOKUP_SUFFIXES = frozenset(
 _PATH_KWARG_METHODS = frozenset({"filter", "exclude"})
 # methods whose keyword names are user-chosen aliases, not lookup paths
 _ALIAS_KWARG_METHODS = frozenset({"annotate", "aggregate"})
+# projections that select every column when called with no field names
+_PROJECTION_METHODS = frozenset({"values", "values_list"})
 _PATH_STR_METHODS = frozenset(
     {
         "values",
@@ -634,6 +636,8 @@ class QuerysetValidator:
             elif method in _ALIAS_KWARG_METHODS:
                 self._check_alias_kwargs(node)
             elif method in _PATH_STR_METHODS:
+                if method in _PROJECTION_METHODS:
+                    self._refuse_whole_row_projection(node)
                 self._check_path_args(node)
         else:
             raise AskValidationError(
@@ -705,6 +709,18 @@ class QuerysetValidator:
                     "String positional arguments to filter/exclude are not allowed.",
                     matched_pattern=str(arg.value),
                 )
+
+    def _refuse_whole_row_projection(self, node: ast.Call) -> None:
+        # values() / values_list() with no field names select every concrete
+        # column; their tuple and single-dict results bypass excluded-field
+        # stripping, so the fields must be named (and path-checked) instead
+        if not node.args and all(kw.arg in self._NON_PATH_KWARGS for kw in node.keywords):
+            method = node.func.attr  # type: ignore[attr-defined]
+            raise AskValidationError(
+                f"{method}() must name the fields to return, e.g. "
+                f"{method}('status', 'total').",
+                matched_pattern="whole-row",
+            )
 
     @staticmethod
     def _refuse_tuple_lookups(node: ast.Call) -> None:

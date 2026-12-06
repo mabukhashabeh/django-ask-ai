@@ -60,6 +60,14 @@ access is rejected at both the string and AST level. The injection corpus
 (`tests/security/corpus.txt`, 150+ hostile expressions) runs in CI — a
 single passing entry fails the build, and the corpus only grows.
 
+Projections must name their fields. `values()` and `values_list()` called
+with no field names select every concrete column, and their tuple rows and
+single-dict results (`values().first()`) are not shaped like the model rows
+that hidden-field stripping works on, so the validator refuses them
+(`matched_pattern="whole-row"`). Named fields go through the normal
+lookup-path check, so a hidden field can only be returned by naming it, and
+naming it is refused.
+
 ## Entry points
 
 Every way into the engine is listed in
