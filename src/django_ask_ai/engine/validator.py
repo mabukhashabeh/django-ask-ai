@@ -165,6 +165,37 @@ if hasattr(ast, "Index"):  # pragma: no cover - version dependent
     ALLOWED_NODE_TYPES = ALLOWED_NODE_TYPES + (ast.Index,)
 
 
+def _builds_sequence(node: ast.AST) -> bool:
+    """True when ``node`` is, or is built from, a str/bytes/list/tuple literal."""
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (str, bytes))
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mult)):
+        return _builds_sequence(node.left) or _builds_sequence(node.right)
+    return False
+
+
+def _refuse_sequence_repetition(tree: ast.AST) -> None:
+    """Refuse ``*`` on a string, list or tuple literal.
+
+    ``"a" * 100_000_000`` or ``["a"] * 10**8`` is built in the application
+    process during evaluation, before the ORM sees it: a memory-amplification
+    risk from a short expression. Numeric and ORM-expression arithmetic
+    (``F("total") * 2``) is unaffected.
+    """
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.BinOp)
+            and isinstance(node.op, ast.Mult)
+            and (_builds_sequence(node.left) or _builds_sequence(node.right))
+        ):
+            raise AskValidationError(
+                "Repeating a string, list or tuple literal with * is not allowed.",
+                matched_pattern="sequence-repetition",
+            )
+
+
 def _subscript_slice(node: ast.Subscript) -> ast.AST:
     """node.slice, unwrapping the legacy ast.Index wrapper on Python 3.8."""
     sl = node.slice
@@ -447,6 +478,7 @@ class QuerysetValidator:
                     f"Disallowed syntax: {type(node).__name__}.",
                     matched_pattern=type(node).__name__,
                 )
+        _refuse_sequence_repetition(tree)
 
         self._aliases = self._collect_aliases(tree.body)
         self._check_root(tree.body)
@@ -496,6 +528,7 @@ class QuerysetValidator:
                     f"Disallowed syntax in argument: {type(node).__name__}.",
                     matched_pattern=type(node).__name__,
                 )
+        _refuse_sequence_repetition(tree)
         code = compile(tree, "<ask-ai>", "eval")
         namespace = build_frozen_namespace(models or self.allowed_models)
         return eval(code, {"__builtins__": {}}, namespace)  # noqa: S307 - gated by validator

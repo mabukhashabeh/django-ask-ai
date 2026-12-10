@@ -68,6 +68,14 @@ that hidden-field stripping works on, so the validator refuses them
 lookup-path check, so a hidden field can only be returned by naming it, and
 naming it is refused.
 
+`*` is allowed for arithmetic (`F("total") * 2`), but not on a string, list
+or tuple literal. `"a" * 100_000_000` or `["a"] * 10**8` would be built in
+the application process while the expression is evaluated, before the ORM
+sees it, so a short expression could allocate hundreds of megabytes. The
+validator refuses any `*` whose operand is, or is built from, such a literal
+(`matched_pattern="sequence-repetition"`), both for the whole expression and
+for terminal-call arguments the executor evaluates separately.
+
 ## Entry points
 
 Every way into the engine is listed in
