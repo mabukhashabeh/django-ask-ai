@@ -242,6 +242,34 @@ ASK_AI = {
 - `django-rules` predicates run on one object at a time and cannot be turned
   into SQL automatically, so write the same rule as a queryset filter and
   point `"filter"` at it.
+- `backend_filter` asks your authentication backends instead. Django has no
+  standard "which rows may this user see" hook, so a backend opts in by
+  defining `filter_queryset(user, perm, queryset)` next to `has_perm`; it is
+  called with `perm="<app>.view_<model>"`. A row is visible when any backend
+  allows it, as with `has_perm`. Inactive users see no rows, active superusers
+  see all rows, and if no backend defines the method the call raises
+  `AskConfigError` instead of showing everything:
+
+  ```python
+  class ShopBackend:
+      def authenticate(self, request, **credentials):
+          return None
+
+      def filter_queryset(self, user, perm, queryset):
+          if perm == "shop.view_customer":
+              return queryset.filter(account_manager=user)
+          return queryset.none()
+
+  # settings.py
+  AUTHENTICATION_BACKENDS = [
+      "django.contrib.auth.backends.ModelBackend",
+      "shop.auth.ShopBackend",
+  ]
+  ASK_AI["OBJECT_PERMISSIONS"] = {
+      "models": ["shop.Customer"],
+      "filter": "django_ask_ai.object_permissions.backend_filter",
+  }
+  ```
 
 Limits: the join check follows each lookup path from every root model in the
 expression, so a path that is safe for one root but joins into a listed model
