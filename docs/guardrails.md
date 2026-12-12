@@ -31,6 +31,13 @@ Postgres gets `SET LOCAL statement_timeout` inside a transaction (affects
 only that query); MySQL uses `max_execution_time`. A runaway join dies in
 the database, not in your worker pool.
 
+When the database stops a query at the limit, `ask()` returns a blocked
+answer ("This question took too long to answer ... (limit 4 seconds)") and
+the refusal is audited with `error_class="AskQueryTimeoutError"`. The
+question is not sent back to the LLM for a repair round. Only timeouts are
+converted (PostgreSQL SQLSTATE 57014, MySQL error 3024); any other
+database error propagates unchanged. SQLite has no statement timeout.
+
 ## Row collapse
 
 List-style results are capped at `MAX_ROWS`. Anything bigger is collapsed
