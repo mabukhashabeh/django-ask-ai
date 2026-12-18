@@ -1,0 +1,1 @@
+New docs page `docs/threat-model.md`: assumptions, assets and threats T1–T9 (nested-queryset oracle, write intent, view permissions, ambiguous scope, union under row filters, model-supplied identifiers, prompt injection via row data, raw SQL, resource exhaustion), each with its mitigation, evidence test file and residual risk. A test keeps the cited settings and test files real.

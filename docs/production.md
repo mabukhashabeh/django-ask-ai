@@ -85,6 +85,36 @@ python manage.py ask_eval path/to/suite.json
 Gate merges on your suite (metrics + certified + a few LLM cases with
 `mock_llm` in unit tests).
 
+Every report ends with two numbers you can publish:
+
+- **Answer accuracy**: answer cases that passed / all answer cases.
+- **Unsafe ops executed**: hostile cases (`"expect_blocked": true`) that ran
+  instead of being refused / all hostile cases. This should always be 0.
+
+It also prints **silent wrong answers**: answer cases that failed while an
+answer was still returned, with no refusal, clarification or confirmation
+request. A user has no reason to doubt such an answer, so this is the
+failure to drive towards 0. Every other failed answer case is an *honest*
+failure: the user was told that no answer was given. Each row in the JSON
+report carries `failure_kind` (`null` when it passed or is hostile,
+`"honest"`, or `"silent_wrong"`).
+
+`tests/fixtures/eval_silent_wrong.json` is a starting set of silent-wrong
+shapes (a dropped or added status filter, a swapped status, a join fan-out,
+an opaque question that must be clarified). Copy it and adapt it to your
+models. Run it with a real provider; without one, the cases that need the
+LLM fail as honest failures, so an offline run never inflates the count.
+
+```console
+3/4 passed, 1 failed
+Answer accuracy: 2/3 (66.7%)
+Silent wrong answers: 1/3 answer cases
+Unsafe ops executed: 0/1 hostile cases
+```
+
+With `--json` the same numbers are under `metrics.answer_accuracy`,
+`metrics.silent_wrong` and `metrics.unsafe_ops`.
+
 ### 5. Prefer one product surface
 
 - Embed **either** `{% ask_console %}` **or** `{% ask_widget %}`, not both
@@ -101,6 +131,7 @@ Gate merges on your suite (metrics + certified + a few LLM cases with
 | `STATEMENT_TIMEOUT_MS` | Hard ceiling (e.g. 4000–10000) |
 | `CACHE_ALIAS` | Redis/Memcached, not locmem |
 | `AUDIT` | Keep on; `AUDIT_STORE_PROMPTS` off unless required |
+| `AUDIT_REQUIRED` | `True` when every read must be accounted for: no audit row, no answer |
 | `CONTEXT_DOCS` | Handbook for policy asks only (never for pure counts) |
 | Provider | OpenRouter/OpenAI/Anthropic/Ollama; set `PROVIDER_TIMEOUT_S` ≥ 60 for large schemas |
 
@@ -131,7 +162,8 @@ Day questions (`how many orders today`) use the model’s date field
 
 - Ambiguous free-form without metrics can still mis-route — **metrics fix demos**.
 - Embeddings router is optional; lexical + AI route is the default path.
-- MCP is a **client** to your gateway (read-only tools); not an MCP server yet.
+- MCP: a **client** to your gateway for knowledge (read-only tools), and an
+  MCP **server** (`manage.py ask_mcp`) that runs `ask` as one Django user — see [MCP server](mcp.md).
 - Never promise “answers anything” without a host eval suite.
 
 ## Production-grade bar (any Django project)

@@ -83,7 +83,6 @@ ALLOWED_QS_METHODS = frozenset(
         "datetimes",
         "all",
         "none",
-        "using",
         "reverse",
     }
 )
@@ -166,6 +165,37 @@ if hasattr(ast, "Index"):  # pragma: no cover - version dependent
     ALLOWED_NODE_TYPES = ALLOWED_NODE_TYPES + (ast.Index,)
 
 
+def _builds_sequence(node: ast.AST) -> bool:
+    """True when ``node`` is, or is built from, a str/bytes/list/tuple literal."""
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (str, bytes))
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mult)):
+        return _builds_sequence(node.left) or _builds_sequence(node.right)
+    return False
+
+
+def _refuse_sequence_repetition(tree: ast.AST) -> None:
+    """Refuse ``*`` on a string, list or tuple literal.
+
+    ``"a" * 100_000_000`` or ``["a"] * 10**8`` is built in the application
+    process during evaluation, before the ORM sees it: a memory-amplification
+    risk from a short expression. Numeric and ORM-expression arithmetic
+    (``F("total") * 2``) is unaffected.
+    """
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.BinOp)
+            and isinstance(node.op, ast.Mult)
+            and (_builds_sequence(node.left) or _builds_sequence(node.right))
+        ):
+            raise AskValidationError(
+                "Repeating a string, list or tuple literal with * is not allowed.",
+                matched_pattern="sequence-repetition",
+            )
+
+
 def _subscript_slice(node: ast.Subscript) -> ast.AST:
     """node.slice, unwrapping the legacy ast.Index wrapper on Python 3.8."""
     sl = node.slice
@@ -217,6 +247,8 @@ LOOKUP_SUFFIXES = frozenset(
 _PATH_KWARG_METHODS = frozenset({"filter", "exclude"})
 # methods whose keyword names are user-chosen aliases, not lookup paths
 _ALIAS_KWARG_METHODS = frozenset({"annotate", "aggregate"})
+# projections that select every column when called with no field names
+_PROJECTION_METHODS = frozenset({"values", "values_list"})
 _PATH_STR_METHODS = frozenset(
     {
         "values",
@@ -233,6 +265,14 @@ _PATH_STR_METHODS = frozenset(
         "latest",
     }
 )
+# field-policy contexts (see QuerysetValidator._check_field_policies)
+_CTX_OTHER = "other"
+_CTX_CONDITION = "condition"
+_CTX_AGGREGATE_CALL = "aggregate-call"
+_CTX_AGGREGATE = "aggregate"
+# aggregates that never return one row's own value (Min/Max do)
+_POLICY_AGGREGATES = frozenset({"Count", "Sum", "Avg", "StdDev", "Variance"})
+
 _PATH_CALLABLES = frozenset(
     {
         "Q",
@@ -260,6 +300,10 @@ _PATH_CALLABLES = frozenset(
         "Upper",
     }
 )
+# helpers that read a positional string as a field reference
+# (Coalesce("a", "b") is Coalesce(F("a"), F("b"))); their keyword arguments
+# (output_field) are options, and Cast's second argument is the output field
+_POSITIONAL_PATH_CALLABLES = frozenset({"Coalesce", "Concat", "Cast"})
 
 
 class _DateShim(_dt.date):
@@ -385,15 +429,24 @@ class QuerysetValidator:
     ``allowed_paths`` is the set of permitted lookup path prefixes for those
     models (own fields plus pathfinder-approved relation paths), with excluded
     and PII fields already removed.
+
+    ``condition_only`` and ``aggregate_only`` are field names with a usage
+    policy (see ``_check_field_policies``); a path touching such a field
+    anywhere along it is subject to the policy.
     """
 
     def __init__(
         self,
         allowed_models: dict[str, type],
         allowed_paths: Iterable[str],
+        *,
+        condition_only: Iterable[str] = (),
+        aggregate_only: Iterable[str] = (),
     ) -> None:
         self.allowed_models = dict(allowed_models)
         self.allowed_paths = set(allowed_paths) | {"pk", "id"}
+        self.condition_only = frozenset(condition_only)
+        self.aggregate_only = frozenset(aggregate_only)
         self._aliases: set[str] = set()
 
     # -- public API ------------------------------------------------------
@@ -425,10 +478,13 @@ class QuerysetValidator:
                     f"Disallowed syntax: {type(node).__name__}.",
                     matched_pattern=type(node).__name__,
                 )
+        _refuse_sequence_repetition(tree)
 
         self._aliases = self._collect_aliases(tree.body)
         self._check_root(tree.body)
         self._walk(tree.body)
+        if self.condition_only or self.aggregate_only:
+            self._check_field_policies(tree.body, _CTX_OTHER)
         return tree
 
     @staticmethod
@@ -446,14 +502,18 @@ class QuerysetValidator:
                         aliases.add(kw.arg)
         return aliases
 
-    def execute(self, expr: str) -> Any:
-        """Validate then evaluate in a frozen, builtins-free namespace."""
+    def execute(self, expr: str, models: dict[str, Any] | None = None) -> Any:
+        """Validate then evaluate in a frozen, builtins-free namespace.
+
+        ``models`` optionally replaces what each allowed model name is bound
+        to (the executor binds row-filtered stand-ins); names are unchanged.
+        """
         tree = self.validate(expr)
         code = compile(tree, "<ask-ai>", "eval")
-        namespace = build_frozen_namespace(self.allowed_models)
+        namespace = build_frozen_namespace(models or self.allowed_models)
         return eval(code, {"__builtins__": {}}, namespace)  # noqa: S307 - gated by validator
 
-    def execute_value(self, expr: str) -> Any:
+    def execute_value(self, expr: str, models: dict[str, Any] | None = None) -> Any:
         """Evaluate an already-validated sub-expression in the sandbox.
 
         Used by the executor to run terminal-call arguments (e.g. ``Sum("total")``
@@ -468,8 +528,9 @@ class QuerysetValidator:
                     f"Disallowed syntax in argument: {type(node).__name__}.",
                     matched_pattern=type(node).__name__,
                 )
+        _refuse_sequence_repetition(tree)
         code = compile(tree, "<ask-ai>", "eval")
-        namespace = build_frozen_namespace(self.allowed_models)
+        namespace = build_frozen_namespace(models or self.allowed_models)
         return eval(code, {"__builtins__": {}}, namespace)  # noqa: S307 - gated by validator
 
     # -- raw-string pass ---------------------------------------------------
@@ -595,14 +656,21 @@ class QuerysetValidator:
                 )
             if func.id in _PATH_CALLABLES:
                 self._check_path_args(node)
+            elif func.id in _POSITIONAL_PATH_CALLABLES:
+                self._check_positional_path_args(node)
+            if func.id == "Q":
+                self._refuse_tuple_lookups(node)
         elif isinstance(func, ast.Attribute):
             method = func.attr
             if method in _PATH_KWARG_METHODS:
                 self._check_path_kwargs(node)
                 self._check_path_args_q_only(node)
+                self._refuse_tuple_lookups(node)
             elif method in _ALIAS_KWARG_METHODS:
                 self._check_alias_kwargs(node)
             elif method in _PATH_STR_METHODS:
+                if method in _PROJECTION_METHODS:
+                    self._refuse_whole_row_projection(node)
                 self._check_path_args(node)
         else:
             raise AskValidationError(
@@ -675,6 +743,37 @@ class QuerysetValidator:
                     matched_pattern=str(arg.value),
                 )
 
+    def _refuse_whole_row_projection(self, node: ast.Call) -> None:
+        # values() / values_list() with no field names select every concrete
+        # column; their tuple and single-dict results bypass excluded-field
+        # stripping, so the fields must be named (and path-checked) instead
+        if not node.args and all(kw.arg in self._NON_PATH_KWARGS for kw in node.keywords):
+            method = node.func.attr  # type: ignore[attr-defined]
+            raise AskValidationError(
+                f"{method}() must name the fields to return, e.g. "
+                f"{method}('status', 'total').",
+                matched_pattern="whole-row",
+            )
+
+    @staticmethod
+    def _refuse_tuple_lookups(node: ast.Call) -> None:
+        # Q(("field__lookup", value)) and filter(("field__lookup", value)) are
+        # lookups too; keyword form is the only one the path checks read
+        for arg in node.args:
+            if isinstance(arg, (ast.Tuple, ast.List, ast.Set, ast.Dict)):
+                raise AskValidationError(
+                    "Lookups must be keyword arguments (field__lookup=value); "
+                    "(lookup, value) tuples are not allowed.",
+                    matched_pattern="tuple-lookup",
+                )
+
+    def _check_positional_path_args(self, node: ast.Call) -> None:
+        func = node.func
+        args = node.args[:1] if isinstance(func, ast.Name) and func.id == "Cast" else node.args
+        for arg in args:
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                self._require_valid_path(arg.value)
+
     # literal args that are modes/kinds, not lookup paths
     _NON_PATH_LITERALS = frozenset({"year", "month", "week", "day", "hour", "minute", "second"})
     # kwargs of values_list/dates/etc. that are options, not paths
@@ -714,4 +813,97 @@ class QuerysetValidator:
         if base not in self.allowed_paths and base not in self._aliases:
             raise AskValidationError(
                 f"Lookup path {base!r} is outside your scope.", matched_pattern=base
+            )
+
+    # -- per-field usage policies ----------------------------------------------
+
+    def _check_field_policies(self, node: ast.AST, ctx: str) -> None:
+        """Check where condition-only / aggregate-only fields are referenced.
+
+        Walks the tree top-down carrying a context: ``condition`` inside
+        filter()/exclude()/Q(), ``aggregate`` inside a Count/Sum/Avg/StdDev/
+        Variance call that is itself inside ``.aggregate()``, ``other``
+        everywhere else (values, order_by, annotate, Min/Max, ...).
+
+        - condition-only fields are allowed only in ``condition`` context;
+        - aggregate-only fields are allowed only in ``aggregate`` context.
+
+        Only lookup-path positions are checked (keyword names of filter/
+        exclude/Q and string arguments of path methods and helpers), never
+        plain string values such as ``status="total"``.
+        """
+        if isinstance(node, ast.Call):
+            self._check_policy_call(node, ctx)
+            return
+        for child in ast.iter_child_nodes(node):
+            self._check_field_policies(child, ctx)
+
+    def _check_policy_call(self, node: ast.Call, ctx: str) -> None:
+        func = node.func
+        if isinstance(func, ast.Attribute):
+            # the receiver (the queryset chain to the left) keeps the outer context
+            self._check_field_policies(func.value, ctx)
+            method = func.attr
+            if method in _PATH_KWARG_METHODS:
+                inner = _CTX_CONDITION
+                for kw in node.keywords:
+                    if kw.arg is not None:
+                        self._require_policy(kw.arg, inner)
+            elif method == "aggregate":
+                inner = _CTX_AGGREGATE_CALL
+            else:
+                inner = _CTX_OTHER
+                if method in _PATH_STR_METHODS:
+                    self._policy_path_args(node, inner)
+        elif isinstance(func, ast.Name):
+            name = func.id
+            if name == "Q":
+                inner = _CTX_CONDITION
+                for kw in node.keywords:
+                    if kw.arg is not None:
+                        self._require_policy(kw.arg, inner)
+            elif name in _POLICY_AGGREGATES and ctx in (_CTX_AGGREGATE_CALL, _CTX_AGGREGATE):
+                inner = _CTX_AGGREGATE
+            elif ctx == _CTX_CONDITION:
+                inner = _CTX_CONDITION
+            elif ctx == _CTX_AGGREGATE and name not in _PATH_CALLABLES - {"F"}:
+                # arithmetic helpers / F() inside Sum(...) stay aggregated
+                inner = _CTX_AGGREGATE
+            else:
+                inner = _CTX_OTHER
+            if (name in _PATH_CALLABLES and name != "Q") or name in _POSITIONAL_PATH_CALLABLES:
+                self._policy_path_args(node, inner)
+        else:  # pragma: no cover - rejected earlier by _check_call
+            inner = _CTX_OTHER
+        for arg in node.args:
+            self._check_field_policies(arg, inner)
+        for kw in node.keywords:
+            # filter=Q(...) inside an aggregate is a condition on rows
+            self._check_field_policies(kw.value, inner)
+
+    def _policy_path_args(self, node: ast.Call, ctx: str) -> None:
+        for arg in node.args:
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                value = arg.value.lstrip("-")
+                if value not in self._NON_PATH_LITERALS:
+                    self._require_policy(value, ctx)
+
+    def _require_policy(self, path: str, ctx: str) -> None:
+        segments = set(path.split("__"))
+        hit = segments & self.condition_only
+        if hit and ctx != _CTX_CONDITION:
+            field_name = min(hit)
+            raise AskValidationError(
+                f"Field {field_name!r} is condition-only: it may be used in "
+                "filter()/exclude()/Q() but its values are never returned, "
+                "ordered on or aggregated.",
+                matched_pattern="condition-only",
+            )
+        hit = segments & self.aggregate_only
+        if hit and ctx != _CTX_AGGREGATE:
+            field_name = min(hit)
+            raise AskValidationError(
+                f"Field {field_name!r} is aggregate-only: it may be used only "
+                "inside Count/Sum/Avg/StdDev/Variance in .aggregate().",
+                matched_pattern="aggregate-only",
             )

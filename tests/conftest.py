@@ -21,12 +21,28 @@ def _reset_ask_state():
     caches[ask_settings.CACHE_ALIAS].clear()
 
 
+def grant_testapp_view_permissions(group):
+    """Give a Group view_<model> on every testapp model.
+
+    ASK_AI["REQUIRE_VIEW_PERMISSION"] is on by default, so scoped test users
+    need Django view permissions like users in a real project would.
+    """
+    from django.contrib.auth.models import Permission
+
+    group.permissions.add(
+        *Permission.objects.filter(
+            content_type__app_label="testapp", codename__startswith="view_"
+        )
+    )
+
+
 @pytest.fixture
 def support_user(django_user_model):
     from django.contrib.auth.models import Group
 
     user = django_user_model.objects.create_user("support1", password="pw")
     group, _ = Group.objects.get_or_create(name="support")
+    grant_testapp_view_permissions(group)
     user.groups.add(group)
     return user
 
@@ -37,6 +53,7 @@ def customer_user(django_user_model):
 
     user = django_user_model.objects.create_user("customer1", password="pw")
     group, _ = Group.objects.get_or_create(name="customer")
+    grant_testapp_view_permissions(group)
     user.groups.add(group)
     return user
 

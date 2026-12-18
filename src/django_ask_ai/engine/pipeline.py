@@ -30,6 +30,7 @@ from ..providers.router import complete_for_task
 from . import guardrails
 from .outputs import OUTPUT_JSON_SCHEMA, TypedOutput, parse_typed_output
 from .prompts import get_prompts
+from .receipt import AnswerReceipt, build_receipt
 from .validator import QuerysetValidator
 
 
@@ -66,6 +67,10 @@ class AskResult:
     citations: list[dict[str, str]] = field(default_factory=list)
     follow_ups: list[str] = field(default_factory=list)  # Why? drill-downs
     needs_confirmation: bool = False
+    # what the query behind the answer counted (see engine/receipt.py)
+    receipt: AnswerReceipt | None = None
+    # rows behind released policy aggregates, for AskLog only (engine/differencing.py)
+    aggregate_groups: list[dict[str, Any]] | None = field(default=None, repr=False)
 
     def to_public_dict(self) -> dict[str, Any]:
         """Envelope for API/widget responses (no internals)."""
@@ -89,6 +94,8 @@ class AskResult:
             payload["follow_ups"] = list(self.follow_ups)
         if self.needs_confirmation:
             payload["needs_confirmation"] = True
+        if self.receipt is not None and not self.blocked:
+            payload["receipt"] = self.receipt.to_dict()
         return payload
 
 
@@ -113,15 +120,23 @@ class Pipeline:
         session: Any = None,
         inspector: bool = False,
         confirm: bool = False,
+        audit_context: Any = None,
+        agent_profile: str | None = None,
     ) -> AskResult:
         started = time.monotonic()
         result = AskResult()
         kb_snippets: list[Any] = []
         resolved: ResolvedScope | None = None
         self._confirm = confirm
+        self._audit_context = audit_context
         try:
-            resolved = self._stage(result, "scope", self._resolve_scope, user, scope)
+            resolved = self._stage(result, "scope", self._resolve_scope, user, scope, agent_profile)
             result.scope = resolved.name
+            if ask_settings.AUDIT and ask_settings.AUDIT_REQUIRED:
+                # Fail closed: no reachable audit log, no data read.
+                result.blocked_stage = "audit"
+                self._stage(result, "audit", _probe_audit)
+                result.blocked_stage = ""
 
             from .intent import classify_intent, needs_knowledge_base
             from .normalize import (
@@ -180,15 +195,26 @@ class Pipeline:
             from .intent import is_write_request
 
             if is_write_request(question) and instance is None:
+                from ..exceptions import AskWriteIntentError
+
+                refusal = AskWriteIntentError(matched_pattern="write_intent")
                 result.output_type = "refuse"
                 result.blocked = True
                 result.blocked_stage = "write_intent"
-                result.answer = (
-                    "I can only answer read-only questions. "
-                    "Deletes, updates, and other writes are not allowed."
-                )
+                result.answer = refusal.user_message
                 result.payload = None
                 result.library_source = "guardrail"
+                # audit the refusal like any other block (AskLog.error_class)
+                result.traces.append(
+                    StageTrace(
+                        stage="error",
+                        ok=False,
+                        detail={
+                            "error_class": type(refusal).__name__,
+                            "detail": "Write intent detected in the question.",
+                        },
+                    )
+                )
                 return self._finish(result, question, user, surface, started)
 
             # zero-token path: temporal day counts before metrics (so
@@ -380,6 +406,7 @@ class Pipeline:
                 instance,
                 session,
                 result.intent,
+                user,
             )
             # Decision asks: feed KB into the translate prompt (not for pure data).
             if kb_snippets and result.intent == "decision":
@@ -514,8 +541,10 @@ class Pipeline:
     # -- stage 1: scope --------------------------------------------------------
 
     @staticmethod
-    def _resolve_scope(user: Any, scope: str | None) -> ResolvedScope:
-        return resolve_scope_for_user(user, override=scope)
+    def _resolve_scope(
+        user: Any, scope: str | None, agent_profile: str | None = None
+    ) -> ResolvedScope:
+        return resolve_scope_for_user(user, override=scope, agent_profile=agent_profile)
 
     # -- cache -------------------------------------------------------------
 
@@ -820,6 +849,7 @@ class Pipeline:
         instance: Any,
         session: Any = None,
         intent: str = "",
+        user: Any = None,
     ) -> BuiltContext:
         # Docs belong to the KB path (knowledge/decision providers), not data/ORM.
         include_docs = intent in {"knowledge", "decision"}
@@ -842,7 +872,7 @@ class Pipeline:
                 "question clearly names a different model.\n\n" + context.text
             )
         if instance is not None:
-            context.text += _render_instance_context(instance, resolved)
+            context.text += _render_instance_context(instance, resolved, user)
         if not context.matched_models:
             # follow-up questions ("and again?") may not name any model; with
             # conversation history the translate stage has enough to go on
@@ -914,6 +944,9 @@ class Pipeline:
             if join_lines
             else "This question should be answerable from a single model."
         )
+        policy_note = resolved.field_policy_note()
+        if policy_note:
+            join_note = f"{join_note}\n{policy_note}"
         return allowed_models, allowed_paths, join_note
 
     # -- stage 4: translate --------------------------------------------------
@@ -1038,6 +1071,7 @@ class Pipeline:
 
         # "what statuses/choices" mis-translated as row scans / bare counts /
         # filter(status__in=[every choice]) — answer from _meta.choices instead
+        # (only pure listings; counts, aggregates and groupings still execute)
         if output.type == "queryset_expr" and (
             _is_choices_enumeration_query(output.value, anchor_model)
             or (targets_choices and _is_bare_count(output.value))
@@ -1135,8 +1169,18 @@ class Pipeline:
         from ..introspect.schema import get_excluded_fields
         from .executor import run_queryset_expression
 
-        validator = QuerysetValidator(allowed_models, allowed_paths)
+        validator = QuerysetValidator(
+            allowed_models,
+            allowed_paths,
+            condition_only=resolved.condition_only_field_names(),
+            aggregate_only=resolved.aggregate_only_field_names(),
+        )
+        assumptions: list[str] = []
         expr_value = self._anchor_dangling_chain(output.value, model, allowed_models)
+        if expr_value != output.value and model is not None:
+            assumptions.append(
+                f"Started the query from {model.__name__} (the model you asked from)."
+            )
         result.generated_expression = expr_value
         try:
             self._check_temporal_intent(question, expr_value)
@@ -1161,8 +1205,9 @@ class Pipeline:
                 ) from exc
             expr_value = fixed
             result.generated_expression = expr_value
+            assumptions.append("Added a date filter for the time words in the question.")
 
-        excluded = resolved.excluded_field_names()
+        excluded = resolved.output_hidden_field_names()
         for model_cls in allowed_models.values():
             excluded |= get_excluded_fields(model_cls)
 
@@ -1178,14 +1223,45 @@ class Pipeline:
         result.generated_expression = validated
         if return_qs and queryset is not None:
             result.queryset = queryset
+            result.receipt = self._receipt(validated, resolved, result, None, assumptions)
             return
 
         result.payload = execution.payload
         result.cost_estimate = execution.estimated_cost or 0.0
+        result.aggregate_groups = execution.aggregate_groups
 
+        kind = execution.kind if execution is not None else ""
+        row_count = execution.row_count if execution is not None else None
+        if kind == "collapsed_count":
+            assumptions.append(
+                f"More than {ask_settings.MAX_ROWS} rows matched; the answer shows the count only."
+            )
         if resolved.data_mode == "aggregates_only" and execution.kind == "rows":
             count = execution.row_count or 0
             result.payload = {"row_count": count, "note": "aggregates-only scope"}
+            assumptions.append("Your scope returns counts only; the rows were reduced to a count.")
+        result.receipt = self._receipt(validated, resolved, result, row_count, assumptions)
+
+    @staticmethod
+    def _receipt(
+        expression: str,
+        resolved: ResolvedScope,
+        result: AskResult,
+        row_count: int | None,
+        assumptions: list[str],
+    ) -> AnswerReceipt | None:
+        """Describe the validated query; a receipt failure never fails the answer."""
+        try:
+            return build_receipt(
+                expression,
+                scope=resolved.name,
+                row_filter=resolved.row_filter is not None,
+                row_count=row_count,
+                source=result.library_source or "generated",
+                assumptions=assumptions,
+            )
+        except Exception:  # pragma: no cover - defensive: receipts are advisory
+            return None
 
     # day-level time words across scripts; a wrong-window count is a silent
     # lie, so a temporal question must produce a temporally filtered query
@@ -1376,6 +1452,8 @@ class Pipeline:
             result.payload is None
             or result.blocked
             or result.cached
+            # a guarded policy aggregate must be checked per user, never replayed
+            or result.aggregate_groups
             or not isinstance(result.answer, str)
             or not result.answer.strip()
         ):
@@ -1449,7 +1527,11 @@ class Pipeline:
     ) -> AskResult:
         result.duration_ms = int((time.monotonic() - started) * 1000)
         if ask_settings.AUDIT:
-            result.audit_id = _write_audit(result, question, user, surface)
+            result.audit_id = _write_audit(
+                result, question, user, surface, getattr(self, "_audit_context", None)
+            )
+            if result.audit_id is None and ask_settings.AUDIT_REQUIRED:
+                _withhold_unaudited(result)
         return result
 
 
@@ -1484,11 +1566,21 @@ def _label_breakdown_rows(question: str, rows: list) -> str | None:
     return None
 
 
-def _render_instance_context(instance: Any, resolved: ResolvedScope) -> str:
-    """The single row-value exception: one PII-stripped record for ask_about."""
-    from ..introspect.schema import get_excluded_fields
+def _render_instance_context(instance: Any, resolved: ResolvedScope, user: Any = None) -> str:
+    """The single row-value exception: one PII-stripped record for ask_about.
 
-    excluded = get_excluded_fields(type(instance)) | resolved.excluded_field_names()
+    Relations to models the scope cannot see are left out, and a record is
+    not rendered at all when its model is hidden from the scope or the row
+    lies outside the scope's row filter / object permissions (see
+    record_visibility).
+    """
+    from .record_visibility import hidden_record_fields, record_in_scope, record_model_visible
+
+    if not record_model_visible(instance, resolved):
+        return ""
+    if not record_in_scope(instance, resolved, user):
+        return ""
+    excluded = hidden_record_fields(instance, resolved)
     values = []
     for f in instance._meta.concrete_fields:
         if f.name in excluded:
@@ -1498,36 +1590,84 @@ def _render_instance_context(instance: Any, resolved: ResolvedScope) -> str:
     return f"\n\nThe record in question ({label} pk={instance.pk}):\n" + "\n".join(values)
 
 
-def _choices_field_names(model: type) -> set[str]:
-    from ..introspect.schema import build_model_info
-
-    return {f.name for f in build_model_info(model).fields if f.choices}
-
-
 def _is_choices_enumeration_query(expr: str, model: type) -> bool:
-    """True when the expression is listing/enumerating a choices field's options.
+    """True when the expression only lists a choices field's options.
 
-    Covers ``.values("status")`` and ``.filter(status__in=[...])`` — both are
-    what models invent for \"what statuses exist?\" instead of reading choices.
-    Multi-field projections like ``values("status", "total")`` stay as data.
+    Models sometimes answer \"what statuses exist?\" with ``.values("status")``
+    or ``.filter(status__in=[<every choice>])`` instead of reading ``choices``.
+    Only those shapes count: the chain may use ``filter``/``values``/
+    ``values_list``/``distinct``/``order_by``/``all`` and nothing else, a
+    projection must be exactly one choices field, and an ``__in`` filter must
+    be the filter's only condition and list every choice as literals.
+    Anything that counts, aggregates, groups, adds conditions or projects
+    other columns is a data query and is executed. Unparseable input is not
+    an enumeration (the validator reports it).
     """
-    import re
+    import ast
 
-    text = " ".join((expr or "").split())
+    text = (expr or "").strip()
     if not text:
         return False
-    choice_fields = _choices_field_names(model)
-    if not choice_fields:
+    choices = _choices_values_by_field(model)
+    if not choices:
+        return False
+    try:
+        node = ast.parse(text, mode="eval").body
+    except SyntaxError:
         return False
 
-    match = re.search(r"""\.(?:values|values_list)\(\s*['"](\w+)['"]\s*\)""", text)
-    if match and match.group(1) in choice_fields:
-        return True
+    calls: list[ast.Call] = []
+    while isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        calls.append(node)
+        node = node.func.value
+    if not calls:
+        return False
 
-    match = re.search(r"""\.filter\(\s*(\w+)__in\s*=""", text)
-    if match and match.group(1) in choice_fields:
-        return True
-    return False
+    listing = {"filter", "values", "values_list", "distinct", "order_by", "all"}
+    if any(call.func.attr not in listing for call in calls):
+        return False
+
+    projects_choice = False
+    filters_every_choice = False
+    for call in calls:
+        name = call.func.attr
+        if name in ("values", "values_list"):
+            args = call.args
+            if (
+                call.keywords
+                or len(args) != 1
+                or not isinstance(args[0], ast.Constant)
+                or args[0].value not in choices
+            ):
+                return False
+            projects_choice = True
+        elif name == "filter":
+            if call.args or len(call.keywords) != 1:
+                return False
+            kw = call.keywords[0]
+            field = (kw.arg or "")[: -len("__in")] if (kw.arg or "").endswith("__in") else ""
+            if field not in choices:
+                return False
+            try:
+                listed = ast.literal_eval(kw.value)
+            except (ValueError, SyntaxError):
+                return False
+            if not isinstance(listed, (list, tuple, set)):
+                return False
+            if not {str(v) for v in choices[field]} <= {str(v) for v in listed}:
+                return False
+            filters_every_choice = True
+    return projects_choice or filters_every_choice
+
+
+def _choices_values_by_field(model: type) -> dict[str, list[Any]]:
+    from ..introspect.schema import build_model_info
+
+    return {
+        f.name: [value for value, _label in f.choices]
+        for f in build_model_info(model).fields
+        if f.choices
+    }
 
 
 def _is_bare_count(expr: str) -> bool:
@@ -1587,7 +1727,9 @@ def _format_with_llm(question: str, payload: Any, explanation: str) -> tuple[str
     return format_answer(question, payload, explanation)
 
 
-def _write_audit(result: AskResult, question: str, user: Any, surface: str) -> int | None:
+def _write_audit(
+    result: AskResult, question: str, user: Any, surface: str, context: Any = None
+) -> int | None:
     try:
         from ..models import AskLog
 
@@ -1612,9 +1754,54 @@ def _write_audit(result: AskResult, question: str, user: Any, surface: str) -> i
             blocked_stage=result.blocked_stage,
             error_class=error_trace.detail.get("error_class", "") if error_trace else "",
             error_detail=error_trace.detail.get("detail", "") if error_trace else "",
+            client_id=getattr(context, "client_id", "") or "",
+            token_subject=getattr(context, "token_subject", "") or "",
+            token_issuer=getattr(context, "token_issuer", "") or "",
+            receipt=_receipt_for_audit(result),
+            aggregate_groups=None if result.blocked else result.aggregate_groups,
         )
         return log.pk
     except Exception:  # noqa: BLE001 - auditing must never break answering
+        return None
+
+
+def _probe_audit() -> None:
+    """Raise AskAuditError when the AskLog table cannot be reached."""
+    from ..exceptions import AskAuditError
+
+    try:
+        from ..models import AskLog
+
+        AskLog.objects.exists()
+    except Exception as exc:  # any failure means no audit trail
+        raise AskAuditError(detail=type(exc).__name__) from exc
+
+
+def _withhold_unaudited(result: AskResult) -> None:
+    """Drop everything the caller could read from an answer with no audit row."""
+    from ..exceptions import AskAuditError
+
+    result.blocked = True
+    result.blocked_stage = "audit"
+    result.output_type = "refuse"
+    result.answer = AskAuditError().user_message
+    result.payload = None
+    result.queryset = None
+    result.chart = None
+    result.receipt = None
+    result.aggregate_groups = None
+    result.citations = []
+    result.follow_ups = []
+    result.needs_confirmation = False
+
+
+def _receipt_for_audit(result: AskResult) -> dict | None:
+    """The receipt as stored on AskLog; None when blocked or not serialisable."""
+    if result.receipt is None or result.blocked:
+        return None
+    try:
+        return result.receipt.to_dict()
+    except Exception:  # noqa: BLE001 - a bad receipt must not cost the audit row
         return None
 
 

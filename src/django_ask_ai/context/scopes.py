@@ -20,28 +20,52 @@ from ..exceptions import AskConfigError, AskScopeError
 from ..introspect.schema import ModelInfo, build_tier0_index
 
 
+DEFAULT_MIN_GROUP_SIZE = 3
+
+
 @dataclass
 class ResolvedScope:
     name: str
     schema: Any  # "__all__" or list of "app_label" / "app_label.ModelName"
     data_mode: str = "full"
     exclude_paths: set[str] = field(default_factory=set)
+    # fields usable only in conditions / only inside safe aggregates
+    condition_only_paths: set[str] = field(default_factory=set)
+    aggregate_only_paths: set[str] = field(default_factory=set)
+    # fewest values an aggregate over an aggregate-only field may combine
+    min_group_size: int = DEFAULT_MIN_GROUP_SIZE
+    # seconds of a user's released policy aggregates to compare against (0 = off)
+    differencing_window: int = 0
     row_filter: Callable[[Any], Any] | None = None
     code_answers: bool = False
     description: str = ""
+    # set by resolve_scope_for_user when REQUIRE_VIEW_PERMISSION is on
+    permission_user: Any = field(default=None, repr=False, compare=False)
+    # set by an agent profile: app labels / model labels the agent may see
+    agent_models: tuple[str, ...] | None = None
 
     # -- visibility ------------------------------------------------------
 
     def is_model_visible(self, info: ModelInfo) -> bool:
+        if not self._may_view(info):
+            return False
+        if self.agent_models is not None and not _matches_any(info, self.agent_models):
+            return False
         if self.schema == "__all__":
             return True
-        for entry in self.schema:
-            if "." in entry:
-                if info.label.lower() == entry.lower():
-                    return True
-            elif info.app_label.lower() == entry.lower():
-                return True
-        return False
+        return _matches_any(info, self.schema)
+
+    def _may_view(self, info: ModelInfo) -> bool:
+        """Django's view permission, when REQUIRE_VIEW_PERMISSION applies.
+
+        A model the user may not view is left out of the index entirely, so
+        its name, fields and relations never reach the prompt, the
+        capabilities payload or an error message.
+        """
+        user = self.permission_user
+        if user is None:
+            return True
+        return bool(user.has_perm(f"{info.app_label}.view_{info.model_name.lower()}"))
 
     def visible_index(self) -> list[ModelInfo]:
         """Tier0 index filtered to this scope, with scope excludes applied.
@@ -116,6 +140,50 @@ class ResolvedScope:
     def excluded_field_names(self) -> set[str]:
         return {p.split("__")[-1] for p in self.exclude_paths}
 
+    # -- per-field usage policies -------------------------------------------
+    # Like ``exclude``, entries are field names or paths; the final segment
+    # applies on every model. Policy fields stay visible to the model (it
+    # needs their names to filter or aggregate) but are never returned.
+
+    def condition_only_field_names(self) -> set[str]:
+        return {p.split("__")[-1] for p in self.condition_only_paths}
+
+    def aggregate_only_field_names(self) -> set[str]:
+        return {p.split("__")[-1] for p in self.aggregate_only_paths}
+
+    def output_hidden_field_names(self) -> set[str]:
+        """Fields stripped from any returned row or record."""
+        return (
+            self.excluded_field_names()
+            | self.condition_only_field_names()
+            | self.aggregate_only_field_names()
+        )
+
+    def field_policy_note(self) -> str:
+        """Prompt note telling the model the policy (the validator enforces it)."""
+        lines = []
+        cond = sorted(self.condition_only_field_names())
+        agg = sorted(self.aggregate_only_field_names())
+        if cond:
+            lines.append(
+                "Condition-only fields (use only inside filter()/exclude()/Q(), "
+                "never in values, order_by, annotate or aggregates): " + ", ".join(cond)
+            )
+        if agg:
+            lines.append(
+                "Aggregate-only fields (use only as Count/Sum/Avg/StdDev/Variance "
+                "inside .aggregate(), never filter, return, order or Min/Max them): "
+                + ", ".join(agg)
+            )
+            if self.min_group_size > 1:
+                lines.append(
+                    "Aggregates over aggregate-only fields must combine at least "
+                    f"{self.min_group_size} values; ask about groups, not individuals."
+                )
+        if not lines:
+            return ""
+        return "Field policy:\n" + "\n".join(lines)
+
     # -- row filtering -----------------------------------------------------
 
     def apply_row_filter(self, queryset: QuerySet, user: Any) -> QuerySet:
@@ -161,29 +229,84 @@ def build_scope(name: str) -> ResolvedScope:
         schema=cfg.get("schema", "__all__"),
         data_mode=cfg.get("data", "full"),
         exclude_paths=set(cfg.get("exclude", []) or []),
+        condition_only_paths=set(cfg.get("condition_only", []) or []),
+        aggregate_only_paths=set(cfg.get("aggregate_only", []) or []),
+        min_group_size=int(cfg.get("min_group_size", DEFAULT_MIN_GROUP_SIZE)),
+        differencing_window=int(cfg.get("differencing_window", 0)),
         row_filter=_load_row_filter(cfg.get("row_filter"), name),
         code_answers=bool(cfg.get("code_answers", False)),
         description=str(cfg.get("description", "")),
     )
 
 
-def resolve_scope_for_user(user: Any, override: str | None = None) -> ResolvedScope:
+def resolve_scope_for_user(
+    user: Any, override: str | None = None, agent_profile: str | None = None
+) -> ResolvedScope:
+    """Resolve the user's scope (see _resolve_scope) and bind view permissions.
+
+    With ASK_AI["REQUIRE_VIEW_PERMISSION"] on, models the signed-in user has
+    no ``view_<model>`` permission for are dropped from the scope's visible
+    index, matching the check the executor makes before running a query.
+
+    ``agent_profile`` names an entry of ASK_AI["AGENT_PROFILES"] that narrows
+    the result further (see ``context.agent_profiles``); an unknown name
+    raises AskScopeError.
+    """
+    profile = None
+    if agent_profile is not None:
+        from .agent_profiles import get_agent_profile
+
+        profile = get_agent_profile(agent_profile)
+    scope = _resolve_scope(user, override)
+    if ask_settings.REQUIRE_VIEW_PERMISSION and getattr(user, "is_authenticated", False):
+        scope.permission_user = user
+    if profile is not None:
+        from .agent_profiles import narrow_scope
+
+        scope = narrow_scope(scope, profile)
+    return scope
+
+
+def _matches_any(info: ModelInfo, entries: Any) -> bool:
+    """True when an entry names the model ("app.Model") or its app ("app")."""
+    for entry in entries:
+        if "." in entry:
+            if info.label.lower() == entry.lower():
+                return True
+        elif info.app_label.lower() == entry.lower():
+            return True
+    return False
+
+
+def _resolve_scope(user: Any, override: str | None = None) -> ResolvedScope:
     """Resolve the scope from the user's Django Groups.
 
-    Priority: explicit override (trusted surfaces only, e.g. REPL --scope) >
-    first group name that matches a configured scope > "default" for
+    Priority: explicit override (trusted calls without a user, e.g. REPL
+    --scope) > the one group name that matches a configured scope (ties
+    broken by ASK_AI["SCOPE_PRIORITY"], otherwise refused) > "default" for
     superusers. Regular users with no matching group get AskScopeError —
     access is opt-in, never accidental.
+
+    With a signed-in user an override never replaces the user's own scope:
+    it is accepted only when it names that scope, otherwise AskScopeError.
     """
+    if override is not None and getattr(user, "is_authenticated", False):
+        own = _resolve_scope(user)
+        if override != own.name:
+            raise AskScopeError(
+                "A scope override cannot replace a signed-in user's scope.",
+                requested=override,
+            )
+        return own
     if override is not None:
         return build_scope(override)
 
     scopes = ask_settings.SCOPES
     if user is not None and getattr(user, "is_authenticated", False):
         group_names = list(user.groups.order_by("name").values_list("name", flat=True))
-        for group in group_names:
-            if group in scopes:
-                return build_scope(group)
+        matches = [group for group in group_names if group in scopes]
+        if matches:
+            return build_scope(_pick_scope(matches))
         if getattr(user, "is_superuser", False):
             return build_scope("default")
         raise AskScopeError(
@@ -194,3 +317,22 @@ def resolve_scope_for_user(user: Any, override: str | None = None) -> ResolvedSc
         # trusted in-process calls (shell, code without a user) use default
         return build_scope("default")
     raise AskScopeError("You must be signed in to ask questions.")
+
+
+def _pick_scope(matches: list[str]) -> str:
+    """One scope for a user whose Groups match several configured scopes.
+
+    ASK_AI["SCOPE_PRIORITY"] lists scope names, highest priority first; the
+    earliest listed match wins. If none of the matches is listed, the choice
+    is ambiguous and refused rather than guessed.
+    """
+    if len(matches) == 1:
+        return matches[0]
+    for name in ask_settings.SCOPE_PRIORITY:
+        if name in matches:
+            return str(name)
+    raise AskScopeError(
+        f"Your groups match more than one ask-ai scope ({', '.join(matches)}). "
+        'Ask an administrator to list the winner in ASK_AI["SCOPE_PRIORITY"].',
+        groups=matches,
+    )

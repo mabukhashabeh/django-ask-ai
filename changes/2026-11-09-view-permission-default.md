@@ -1,0 +1,1 @@
+`ASK_AI["REQUIRE_VIEW_PERMISSION"]` now defaults to `True`: Django's `view_<model>` permission is checked for every model a generated query touches, and models the user cannot view are hidden from the LLM prompt and capabilities. **Upgrade note:** grant scope Groups the view permissions they need, or set the option to `False` to keep the 0.1.x behaviour.

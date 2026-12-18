@@ -1,0 +1,1 @@
+`ask_eval` now reports two headline numbers: answer accuracy (answer cases passed / answer cases) and unsafe ops executed (hostile `expect_blocked` cases that ran / hostile cases). Text output prints both; `--json` adds them under `metrics`.

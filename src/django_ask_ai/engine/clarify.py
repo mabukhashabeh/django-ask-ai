@@ -34,7 +34,7 @@ def is_opaque_question(question: str) -> bool:
 
 
 def topic_labels(resolved: Any, *, limit: int = 8) -> list[str]:
-    """Human labels from visible models + metric aliases (host-provided)."""
+    """Human labels from visible models + aliases of metrics the scope may see."""
     labels: list[str] = []
     try:
         for info in resolved.visible_index():
@@ -48,9 +48,7 @@ def topic_labels(resolved: Any, *, limit: int = 8) -> list[str]:
     except Exception:  # noqa: BLE001
         pass
     try:
-        from ..context.business import get_metrics
-
-        for name, meta in get_metrics().items():
+        for name, meta in _safe_metrics(resolved).items():
             aliases = meta.get("aliases") or []
             label = (aliases[0] if aliases else name.replace("_", " ")).lower()
             if label and label not in labels:
@@ -73,7 +71,9 @@ def clarify_answer(question: str, resolved: Any) -> str:
             for t in topics
             if t
             not in {
-                a.lower() for _n, m in _safe_metrics().items() for a in (m.get("aliases") or [_n])
+                a.lower()
+                for _n, m in _safe_metrics(resolved).items()
+                for a in (m.get("aliases") or [_n])
             }
         ]
         topic_bit = "، ".join(model_only[:6] or topics[:4]) or "البيانات المتاحة"
@@ -92,10 +92,11 @@ def clarify_answer(question: str, resolved: Any) -> str:
     )
 
 
-def _safe_metrics() -> dict:
+def _safe_metrics(resolved: Any = None) -> dict:
+    """Governed metrics the resolved scope may see (none on error)."""
     try:
-        from ..context.business import get_metrics
+        from ..context.metric_visibility import visible_metrics
 
-        return get_metrics()
+        return visible_metrics(resolved)
     except Exception:  # noqa: BLE001
         return {}

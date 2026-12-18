@@ -34,6 +34,22 @@ class AskScopeError(AskError):
     default_message = "You do not have a scope that allows asking questions."
 
 
+class AskPermissionError(AskScopeError):
+    """Raised when REQUIRE_VIEW_PERMISSION is on and a view permission is missing."""
+
+    default_message = "You do not have permission to view the data this question needs."
+
+    def __init__(
+        self,
+        message: str | None = None,
+        *,
+        missing_models: list[str] | None = None,
+        **details: object,
+    ) -> None:
+        self.missing_models = missing_models or []
+        super().__init__(message, **details)
+
+
 class AskRoutingError(AskError):
     """Raised when no visible model matches the question."""
 
@@ -106,6 +122,20 @@ class AskValidationError(AskError):
     ) -> None:
         self.matched_pattern = matched_pattern
         super().__init__(message, **details)
+
+
+class AskWriteIntentError(AskValidationError):
+    """Recorded when a question asks to change data and is refused before the LLM."""
+
+    default_message = (
+        "I can only answer read-only questions. "
+        "Deletes, updates, and other writes are not allowed."
+    )
+
+    @property
+    def user_message(self) -> str:
+        # plain refusal; nothing internal to hide (the base class would)
+        return str(self)
 
 
 class AskCostError(AskError):
@@ -187,3 +217,12 @@ class AskOutputError(AskError):
     def user_message(self) -> str:
         # Keep parse diagnostics in the exception/log; never show them in chat.
         return self.default_message
+
+
+class AskAuditError(AskError):
+    """Raised when AUDIT_REQUIRED is on and the audit log cannot be written."""
+
+    default_message = (
+        "I can't answer right now because this question could not be recorded "
+        "in the audit log. Please try again later."
+    )

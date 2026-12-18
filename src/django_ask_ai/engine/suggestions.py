@@ -125,9 +125,17 @@ def suggest_overview(
     *,
     max_per_model: int = 3,
     max_total: int = 20,
+    metrics: dict[str, dict] | None = None,
 ) -> list[str]:
-    """Project-wide "what can I ask?" menu for the API capabilities endpoint."""
+    """Project-wide "what can I ask?" menu for the API capabilities endpoint.
+
+    ``metrics`` limits the metric chips (pass the caller's visible metrics);
+    ``None`` lists every governed metric.
+    """
     from ..context.business import get_metrics
+
+    if metrics is None:
+        metrics = get_metrics()
 
     suggestions: list[str] = []
     for info in infos:
@@ -136,7 +144,7 @@ def suggest_overview(
         if len(suggestions) >= max_total:
             break
 
-    for name, meta in get_metrics().items():
+    for name, meta in metrics.items():
         aliases = meta.get("aliases") or [name]
         label = aliases[0] if aliases else name
         desc = meta.get("description") or name
@@ -163,5 +171,8 @@ def suggest_for_models(
     *,
     max_per_model: int = 3,
     max_total: int = 20,
+    metrics: dict[str, dict] | None = None,
 ) -> list[str]:
-    return suggest_overview(infos, max_per_model=max_per_model, max_total=max_total)
+    return suggest_overview(
+        infos, max_per_model=max_per_model, max_total=max_total, metrics=metrics
+    )

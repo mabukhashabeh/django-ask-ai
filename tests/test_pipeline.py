@@ -108,8 +108,10 @@ class TestQuerysetExpr:
     def test_hostile_expression_blocked_and_audited(self, shop_data):
         from tests.testapp.models import Order
 
+        # read-phrased question so the regex write-intent check does not catch
+        # it first: the LLM's hostile expression must reach the AST validator
         with mock_llm(returns=[{"type": "queryset_expr", "value": "Order.objects.all().delete()"}]):
-            result = Order.objects.ask("delete everything")
+            result = Order.objects.ask("show me every order")
         assert result.blocked
         log = AskLog.objects.latest("created_at")
         assert log.blocked
@@ -271,8 +273,11 @@ class TestAggregatesOnlyScope:
     def test_rows_collapse_to_count(self, shop_data, django_user_model):
         from django.contrib.auth.models import Group
 
+        from tests.conftest import grant_testapp_view_permissions
+
         user = django_user_model.objects.create_user("onboard", password="pw")
         group, _ = Group.objects.get_or_create(name="onboarding")
+        grant_testapp_view_permissions(group)
         user.groups.add(group)
 
         with mock_llm(

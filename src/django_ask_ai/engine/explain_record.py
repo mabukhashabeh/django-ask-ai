@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+# shown when a record cannot be described safely for this user
+RECORD_REFUSAL = "I can't describe this record for you."
+
 
 def assemble_record_facts(
     instance: Any,
@@ -82,13 +85,24 @@ def explain_record(
     Always falls back to a structured fact list — never an empty panel.
     """
     from ..context.scopes import resolve_scope_for_user
+    from ..exceptions import AskError
     from .formatter import format_answer
+    from .record_visibility import (
+        hidden_record_fields,
+        record_in_scope,
+        record_model_visible,
+    )
 
+    # fail closed: without a scope we cannot know what to hide
     try:
         resolved = resolve_scope_for_user(user)
-        excluded = resolved.excluded_field_names()
-    except Exception:  # noqa: BLE001
-        excluded = set()
+    except AskError:
+        return RECORD_REFUSAL
+    if not record_model_visible(instance, resolved):
+        return RECORD_REFUSAL
+    if not record_in_scope(instance, resolved, user):
+        return RECORD_REFUSAL
+    excluded = hidden_record_fields(instance, resolved)
 
     facts = assemble_record_facts(instance, excluded_fields=excluded)
     plain = _facts_to_prose(facts)

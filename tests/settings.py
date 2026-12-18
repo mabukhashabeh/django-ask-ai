@@ -63,6 +63,15 @@ TEMPLATES = [
     }
 ]
 
+# django-guardian is optional: its adapter test runs only when it is installed
+try:
+    import guardian  # noqa: F401
+except ImportError:
+    pass
+else:
+    INSTALLED_APPS.append("guardian")
+    ANONYMOUS_USER_NAME = None  # no guardian anonymous user row in tests
+
 ROOT_URLCONF = "tests.urls"
 STATIC_URL = "/static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

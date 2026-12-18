@@ -13,10 +13,12 @@ nav:
   - Production: production.md
   - Scopes (Group cookbook): scopes.md
   - Security: security-model.md
+  - Threat model: threat-model.md
   - Providers: providers.md
   - Guardrails: guardrails.md
   - Business context: business-context.md
   - Surfaces: surfaces.md
+  - MCP server: mcp.md
   - Cookbook: cookbook.md
   - Compatibility: compat.md
   - Market: market.md

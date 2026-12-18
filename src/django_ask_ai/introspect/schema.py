@@ -10,6 +10,7 @@ anything reaches the LLM: invisible = nonexistent.
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -68,12 +69,36 @@ def _is_pii_name(name: str) -> bool:
     return any(p.lower() in lowered for p in ask_settings.PII_FIELD_NAMES)
 
 
+_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+
+
+def _name_words(name: str) -> list[str]:
+    """``"stripeApiKey"`` / ``"stripe_api_key"`` -> ``["stripe", "api", "key"]``."""
+    return [w for w in _CAMEL_BOUNDARY.sub("_", name).lower().split("_") if w]
+
+
+def is_sensitive_field_name(name: str) -> bool:
+    """True when ``name`` contains an entry of ``SENSITIVE_FIELD_NAMES`` as whole words.
+
+    Unlike ``PII_FIELD_NAMES`` (substring match), entries here only match whole
+    snake_case or camelCase words, in order: ``"api_key"`` matches
+    ``stripe_api_key`` and ``"otp"`` matches ``otp_secret`` but not ``footprint``.
+    """
+    words = _name_words(name)
+    for entry in ask_settings.SENSITIVE_FIELD_NAMES or ():
+        needle = _name_words(str(entry))
+        n = len(needle)
+        if n and any(words[i : i + n] == needle for i in range(len(words) - n + 1)):
+            return True
+    return False
+
+
 def get_excluded_fields(model: type) -> set[str]:
-    """Union of model ``ask_exclude`` and PII-name heuristics."""
+    """Union of model ``ask_exclude`` and the PII / sensitive-name heuristics."""
     excluded: set[str] = set(getattr(model, "ask_exclude", []) or [])
     for f in model._meta.get_fields():
         name = getattr(f, "name", "")
-        if name and _is_pii_name(name):
+        if name and (_is_pii_name(name) or is_sensitive_field_name(name)):
             excluded.add(name)
     return excluded
 

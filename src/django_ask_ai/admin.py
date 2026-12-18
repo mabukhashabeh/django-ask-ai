@@ -27,7 +27,7 @@ class AskLogAdmin(admin.ModelAdmin):
         "duration_ms",
     )
     list_filter = ("scope", "surface", "blocked", "output_type")
-    search_fields = ("question", "question_hash")
+    search_fields = ("question", "question_hash", "client_id")
     readonly_fields = [f.name for f in AskLog._meta.fields]
     date_hierarchy = "created_at"
     actions = ["certify_selected"]

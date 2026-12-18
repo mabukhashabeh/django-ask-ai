@@ -102,9 +102,10 @@ def metrics_for_model(label: str, model_name: str) -> dict[str, dict]:
     return out
 
 
-def render_metrics_block() -> str:
-    """Compact prompt section listing governed metrics."""
-    metrics = get_metrics()
+def render_metrics_block(metrics: dict[str, dict] | None = None) -> str:
+    """Compact prompt section listing governed metrics (all, or the given subset)."""
+    if metrics is None:
+        metrics = get_metrics()
     if not metrics:
         return ""
     lines = ["governed metrics (prefer these over inventing queries):"]

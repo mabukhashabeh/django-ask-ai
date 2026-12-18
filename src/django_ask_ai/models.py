@@ -49,6 +49,18 @@ class AskLog(models.Model):
     error_class = models.CharField(max_length=64, blank=True)
     error_detail = models.TextField(blank=True)
     session_id = models.CharField(max_length=64, blank=True, db_index=True)
+    # Set by token-authenticated surfaces (MCP over HTTP); never the token itself.
+    client_id = models.CharField(max_length=200, blank=True, db_index=True)
+    token_subject = models.CharField(max_length=255, blank=True)
+    # ``sub`` is unique only per issuer, so the issuer is kept beside it.
+    token_issuer = models.CharField(max_length=255, blank=True)
+    # The answer receipt (engine/receipt.py): the reading of the question the
+    # answer took. None for blocked, cached and non-data answers.
+    receipt = models.JSONField(null=True, blank=True)
+    # Rows combined by each released aggregate over an aggregate-only field,
+    # as primary keys only (engine/differencing.py). Set only when the scope
+    # has a differencing_window; None otherwise and for blocked answers.
+    aggregate_groups = models.JSONField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]

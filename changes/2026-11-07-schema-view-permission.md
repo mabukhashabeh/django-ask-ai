@@ -1,0 +1,1 @@
+With `ASK_AI["REQUIRE_VIEW_PERMISSION"]` on, models the user has no `view_<model>` permission for are now also removed from the scope's visible index: they no longer appear in the LLM prompt, the capabilities payload or routing errors, and relations to them are hidden. Previously only execution was refused.

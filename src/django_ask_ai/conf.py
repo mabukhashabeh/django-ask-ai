@@ -54,10 +54,54 @@ DEFAULTS: dict[str, Any] = {
     "SCOPES": {
         "default": {"schema": "__all__", "data": "full", "code_answers": True},
     },
+    # On by default: require Django's "<app>.view_<model>" permission for every
+    # model a generated query touches (roots, nested querysets, relation hops)
+    # and hide models the user cannot view from the schema. Set False to opt out.
+    "REQUIRE_VIEW_PERMISSION": True,
+    # Scope names, highest priority first: picks the scope for a user whose
+    # Groups match several scopes. Without it such a user is refused.
+    "SCOPE_PRIORITY": [],
+    # Per-object visibility from the project's own rules (off when empty):
+    # {"models": ["app.Model", ...], "filter": "dotted.path.to.callable"}.
+    # The callable takes (user, queryset) and returns the rows that user may
+    # see, e.g. "django_ask_ai.object_permissions.guardian_filter".
+    "OBJECT_PERMISSIONS": {},
+    # Narrower identities for agents acting for a user (off when empty):
+    # {"name": {"models": ["app" | "app.Model", ...], "exclude": ["field", ...]}}.
+    # A profile only removes access: the user's scope and permissions still apply.
+    "AGENT_PROFILES": {},
     # audit & privacy
     "AUDIT": True,
     "AUDIT_STORE_PROMPTS": False,
+    # Fail closed on auditing: refuse before any query when AskLog is
+    # unreachable, and withhold the answer when its AskLog row cannot be
+    # written. Off by default (a failed audit write is then only skipped).
+    "AUDIT_REQUIRED": False,
     "PII_FIELD_NAMES": ["email", "phone", "ssn", "iban", "card", "password", "token"],
+    # Secrets and identity documents, matched as whole snake_case words (so
+    # "otp" hides "otp_secret" but not "footprint"). Multi-word entries match
+    # consecutive words: "api_key" hides "stripe_api_key". [] turns it off.
+    "SENSITIVE_FIELD_NAMES": [
+        "secret",
+        "api_key",
+        "apikey",
+        "private_key",
+        "session_key",
+        "session_data",
+        "salt",
+        "otp",
+        "totp",
+        "mfa",
+        "jwt",
+        "cvv",
+        "cvc",
+        "pin",
+        "passport",
+        "national_id",
+        "tax_id",
+        "date_of_birth",
+        "dob",
+    ],
     # surfaces
     "API_THROTTLE_RATE": "30/min",
     "SCHEDULES": [],
@@ -73,7 +117,18 @@ VALID_DATA_MODES = {"full", "aggregates_only"}
 VALID_ROUTERS = {"auto", "ai", "lexical", "embeddings"}
 
 _BACKEND_KEYS = {"PROVIDER", "MODEL", "API_KEY", "BASE_URL", "OPTIONS"}
-_SCOPE_KEYS = {"schema", "data", "exclude", "row_filter", "code_answers", "description"}
+_SCOPE_KEYS = {
+    "schema",
+    "data",
+    "exclude",
+    "row_filter",
+    "code_answers",
+    "description",
+    "condition_only",
+    "aggregate_only",
+    "min_group_size",
+    "differencing_window",
+}
 
 
 def _suggest(key: str, valid: set[str] | list[str]) -> str:
@@ -129,6 +184,39 @@ class AskAISettings:
         self._validate_scopes()
         self._validate_numbers()
         self._validate_router()
+        if not isinstance(self._merged()["REQUIRE_VIEW_PERMISSION"], bool):
+            raise AskConfigError('ASK_AI["REQUIRE_VIEW_PERMISSION"] must be True or False.')
+        self._validate_object_permissions()
+        self._validate_agent_profiles()
+        self._validate_audit_required()
+        self._validate_differencing()
+
+    def _validate_audit_required(self) -> None:
+        merged = self._merged()
+        if not isinstance(merged["AUDIT_REQUIRED"], bool):
+            raise AskConfigError('ASK_AI["AUDIT_REQUIRED"] must be True or False.')
+        if merged["AUDIT_REQUIRED"] and not merged["AUDIT"]:
+            raise AskConfigError(
+                'ASK_AI["AUDIT_REQUIRED"] needs ASK_AI["AUDIT"] = True: '
+                "answers cannot require an audit row that is never written."
+            )
+
+    def _validate_differencing(self) -> None:
+        merged = self._merged()
+        for name, scope in merged["SCOPES"].items():
+            window = scope.get("differencing_window", 0)
+            if isinstance(window, bool) or not isinstance(window, int) or window < 0:
+                raise AskConfigError(
+                    f'ASK_AI["SCOPES"][{name!r}]["differencing_window"] must be a number '
+                    "of seconds >= 0 (0 turns the guard off)."
+                )
+            if window and not merged["AUDIT_REQUIRED"]:
+                raise AskConfigError(
+                    f'ASK_AI["SCOPES"][{name!r}]["differencing_window"] needs '
+                    'ASK_AI["AUDIT_REQUIRED"] = True: the guard compares against '
+                    "earlier answers in AskLog, so an answer must not be released "
+                    "without its audit row."
+                )
 
     def _validate_backends(self) -> None:
         backends = self._merged()["BACKENDS"]
@@ -201,6 +289,42 @@ class AskAISettings:
                     f'ASK_AI["SCOPES"][{name!r}]["row_filter"] must be a dotted-path '
                     "string or a callable(user) -> Q/dict."
                 )
+            self._validate_field_policies(name, scope)
+        priority = self._merged()["SCOPE_PRIORITY"]
+        if not isinstance(priority, (list, tuple)) or not all(isinstance(n, str) for n in priority):
+            raise AskConfigError('ASK_AI["SCOPE_PRIORITY"] must be a list of scope names.')
+        for name in priority:
+            if name not in scopes:
+                raise AskConfigError(
+                    f'ASK_AI["SCOPE_PRIORITY"] references unknown scope {name!r}.'
+                    f"{_suggest(name, set(scopes))}"
+                )
+
+    @staticmethod
+    def _validate_field_policies(name: str, scope: dict[str, Any]) -> None:
+        finals: dict[str, set[str]] = {}
+        for key in ("condition_only", "aggregate_only"):
+            entries = scope.get(key, [])
+            if not isinstance(entries, (list, tuple)) or not all(
+                isinstance(e, str) and e for e in entries
+            ):
+                raise AskConfigError(
+                    f'ASK_AI["SCOPES"][{name!r}][{key!r}] must be a list of field '
+                    'names or paths, e.g. ["salary"] or ["employee__salary"].'
+                )
+            finals[key] = {e.split("__")[-1] for e in entries}
+        size = scope.get("min_group_size", 3)
+        if isinstance(size, bool) or not isinstance(size, int) or size < 1:
+            raise AskConfigError(
+                f'ASK_AI["SCOPES"][{name!r}]["min_group_size"] must be an integer >= 1 '
+                "(1 turns the check off)."
+            )
+        both = finals["condition_only"] & finals["aggregate_only"]
+        if both:
+            raise AskConfigError(
+                f'ASK_AI["SCOPES"][{name!r}]: {sorted(both)} listed in both '
+                '"condition_only" and "aggregate_only"; pick one policy per field.'
+            )
 
     def _validate_numbers(self) -> None:
         merged = self._merged()
@@ -224,6 +348,36 @@ class AskAISettings:
         providers = merged.get("CONTEXT_PROVIDERS")
         if providers is not None and not isinstance(providers, (list, tuple)):
             raise AskConfigError('ASK_AI["CONTEXT_PROVIDERS"] must be a list.')
+
+    def _validate_object_permissions(self) -> None:
+        value = self._merged()["OBJECT_PERMISSIONS"]
+        key = 'ASK_AI["OBJECT_PERMISSIONS"]'
+        if not isinstance(value, dict):
+            raise AskConfigError(
+                f'{key} must be a dict like {{"models": ["app.Model"], "filter": "path.to.callable"}}.'
+            )
+        if not value:
+            return
+        unknown = sorted(set(value) - {"models", "filter"})
+        if unknown:
+            raise AskConfigError(f'{key} has unknown keys {unknown}; use "models" and "filter".')
+        if not isinstance(value.get("filter"), str) or not value["filter"]:
+            raise AskConfigError(f'{key}["filter"] must be a dotted path to a callable.')
+        models = value.get("models")
+        if not isinstance(models, (list, tuple)) or not all(isinstance(m, str) for m in models):
+            raise AskConfigError(f'{key}["models"] must be a list of "app_label.Model" labels.')
+        from django.apps import apps
+
+        for label in models:
+            try:
+                apps.get_model(label)
+            except (LookupError, ValueError):
+                raise AskConfigError(f'{key}["models"]: unknown model {label!r}.') from None
+
+    def _validate_agent_profiles(self) -> None:
+        from .context.agent_profiles import validate_agent_profiles
+
+        validate_agent_profiles(self._merged()["AGENT_PROFILES"])
 
     def _validate_router(self) -> None:
         router = self._merged()["ROUTER"]
