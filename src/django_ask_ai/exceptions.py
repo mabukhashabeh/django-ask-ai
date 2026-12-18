@@ -226,3 +226,26 @@ class AskAuditError(AskError):
         "I can't answer right now because this question could not be recorded "
         "in the audit log. Please try again later."
     )
+
+
+class AskQueryTimeoutError(AskError):
+    """Raised when the database stops a query at ASK_AI["STATEMENT_TIMEOUT_MS"]."""
+
+    default_message = "This question took too long to answer, so the query was stopped."
+
+    def __init__(
+        self,
+        message: str | None = None,
+        *,
+        timeout_ms: int | None = None,
+        **details: object,
+    ) -> None:
+        self.timeout_ms = timeout_ms
+        super().__init__(message, **details)
+
+    @property
+    def user_message(self) -> str:
+        msg = str(self)
+        if self.timeout_ms:
+            msg += f" (limit {self.timeout_ms / 1000:g} seconds)"
+        return msg + " Try a narrower question, for example a shorter date range."

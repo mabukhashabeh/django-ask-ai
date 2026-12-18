@@ -153,6 +153,7 @@ test that does not exist.
   `ASK_AI["STATEMENT_TIMEOUT_MS"]`, `ASK_AI["MAX_ROWS"]`, the aggregate
   cache (`ASK_AI["CACHE_AGGREGATES_S"]`) and API throttling
   (`ASK_AI["API_THROTTLE_RATE"]`).
-- **Evidence**: `tests/test_guardrails.py`
+- **Evidence**: `tests/test_guardrails.py`,
+  `tests/security/test_statement_timeout_refusal.py`
 - **Residual risk**: the cost gate needs EXPLAIN support (Postgres; MySQL
   uses row estimates) and does nothing on SQLite.

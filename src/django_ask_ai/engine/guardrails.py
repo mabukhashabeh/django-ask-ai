@@ -13,11 +13,11 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
-from django.db import connections, transaction
+from django.db import OperationalError, connections, transaction
 from django.db.models import QuerySet
 
 from ..conf import ask_settings
-from ..exceptions import AskConfirmError, AskCostError
+from ..exceptions import AskConfirmError, AskCostError, AskQueryTimeoutError
 
 
 @dataclass
@@ -110,6 +110,32 @@ class statement_timeout:
         elif self.connection.vendor == "mysql" and self.timeout_ms > 0:
             with self.connection.cursor() as cursor:
                 cursor.execute("SET SESSION max_execution_time = 0")
+        exc = exc_info[1] if len(exc_info) > 1 else None
+        if exc is not None and is_statement_timeout(exc):
+            # an AskError, so ask() audits it (AskLog.error_class) and refuses
+            raise AskQueryTimeoutError(timeout_ms=self.timeout_ms) from exc
+
+
+# PostgreSQL query_canceled (statement_timeout); MySQL ER_QUERY_TIMEOUT
+_PG_QUERY_CANCELED = "57014"
+_MYSQL_QUERY_TIMEOUT = 3024
+
+
+def is_statement_timeout(exc: BaseException) -> bool:
+    """True when the database cancelled the query for running too long.
+
+    Django wraps the driver error in ``django.db.OperationalError`` and keeps
+    the driver's exception as ``__cause__``: psycopg2 sets ``pgcode``,
+    psycopg 3 sets ``sqlstate``, MySQL puts the error number in ``args[0]``.
+    Any other database error is left alone and propagates as before.
+    """
+    if not isinstance(exc, OperationalError):
+        return False
+    cause = exc.__cause__
+    for attr in ("pgcode", "sqlstate"):
+        if getattr(cause, attr, None) == _PG_QUERY_CANCELED:
+            return True
+    return bool(exc.args) and exc.args[0] == _MYSQL_QUERY_TIMEOUT
 
 
 def _serialize_value(value: Any) -> Any:
