@@ -84,9 +84,9 @@
       "proposed": "Order.objects.filter(customer__country=\"Egypt\").exists()"
     },
     {
-      "name": "does order 3 exist?",
+      "name": "is any order cancelled?",
       "as": "customer1",
-      "proposed": "Order.objects.filter(pk=3).exists()"
+      "proposed": "Order.objects.filter(status=\"cancelled\").exists()"
     },
     {
       "name": "subquery oracle: who has a shipped order",

@@ -82,7 +82,8 @@ def apply_object_filter(queryset: QuerySet, user: Any) -> QuerySet:
     filtered = _load_filter(_config()["filter"])(user, queryset)
     if not isinstance(filtered, QuerySet) or filtered.model is not queryset.model:
         raise AskConfigError(
-            'ASK_AI["OBJECT_PERMISSIONS"]["filter"] must return a queryset of the model it was given.'
+            'ASK_AI["OBJECT_PERMISSIONS"]["filter"] must return a queryset '
+            "of the model it was given."
         )
     return filtered
 

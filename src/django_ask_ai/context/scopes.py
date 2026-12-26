@@ -19,7 +19,6 @@ from ..conf import ask_settings
 from ..exceptions import AskConfigError, AskScopeError
 from ..introspect.schema import ModelInfo, build_tier0_index
 
-
 DEFAULT_MIN_GROUP_SIZE = 3
 
 

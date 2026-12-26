@@ -46,7 +46,8 @@ def audit_context_from_token(access_token: Any) -> AuditContext:
     """Build an ``AuditContext`` from an OAuth access token.
 
     Reads ``client_id`` (else the ``azp`` claim), ``subject`` (else the
-    ``sub`` claim) and ``issuer`` (else the ``iss`` claim). Works with the ``mcp`` SDK's ``AccessToken`` or any object
+    ``sub`` claim) and ``issuer`` (else the ``iss`` claim). Works with the ``mcp``
+    SDK's ``AccessToken`` or any object
     with those attributes. The raw ``token`` attribute is never read.
     """
     if access_token is None:

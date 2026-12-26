@@ -750,8 +750,7 @@ class QuerysetValidator:
         if not node.args and all(kw.arg in self._NON_PATH_KWARGS for kw in node.keywords):
             method = node.func.attr  # type: ignore[attr-defined]
             raise AskValidationError(
-                f"{method}() must name the fields to return, e.g. "
-                f"{method}('status', 'total').",
+                f"{method}() must name the fields to return, e.g. " f"{method}('status', 'total').",
                 matched_pattern="whole-row",
             )
 

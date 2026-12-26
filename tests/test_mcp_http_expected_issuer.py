@@ -178,11 +178,16 @@ class TestBuildHttpServer:
             pytest.skip("this mcp SDK has no AccessToken.claims")
         claims = {} if iss is None else {"iss": iss}
         return AccessToken(
-            token="t", client_id="cli", scopes=[], resource=RESOURCE, subject="support1",
+            token="t",
+            client_id="cli",
+            scopes=[],
+            resource=RESOURCE,
+            subject="support1",
             claims=claims,
         )
 
     def test_built_in_resolver_trusts_only_the_advertised_issuer(self, support_user, shop_data):
+        pytest.importorskip("mcp")  # build() imports the SDK
         server = build()
         self._ask_as(server, self._access(OUR_IDP))
         self._ask_as(server, self._access(PARTNER_IDP))
@@ -195,12 +200,14 @@ class TestBuildHttpServer:
         ]
 
     def test_explicit_list_adds_a_partner_issuer(self, support_user, shop_data):
+        pytest.importorskip("mcp")  # build() imports the SDK
         server = build(expected_issuers=[OUR_IDP, PARTNER_IDP])
         self._ask_as(server, self._access(PARTNER_IDP))
         log = AskLog.objects.get(surface="mcp_http")
         assert log.user_id == support_user.pk
 
     def test_custom_resolver_without_a_list_is_not_checked(self, support_user, shop_data):
+        pytest.importorskip("mcp")  # build() imports the SDK
         server = build(resolve_user=lambda t: mcp_http.username_from_subject(t))
         self._ask_as(server, self._access(None))
         log = AskLog.objects.get(surface="mcp_http")

@@ -73,12 +73,8 @@ def test_mysql_timeout_is_recognised():
 
 def test_other_operational_errors_are_not_timeouts():
     assert not is_statement_timeout(OperationalError("database is locked"))
-    assert not is_statement_timeout(
-        OperationalError(2006, "MySQL server has gone away")
-    )
-    assert not is_statement_timeout(
-        ValueError("canceling statement due to statement timeout")
-    )
+    assert not is_statement_timeout(OperationalError(2006, "MySQL server has gone away"))
+    assert not is_statement_timeout(ValueError("canceling statement due to statement timeout"))
 
 
 def test_statement_timeout_block_converts_the_timeout():
@@ -106,9 +102,7 @@ def test_user_message_is_plain_and_names_the_limit(settings):
     assert "OperationalError" not in message
 
 
-@pytest.mark.parametrize(
-    "error", [_pg_timeout(), _mysql_timeout()], ids=["postgres", "mysql"]
-)
+@pytest.mark.parametrize("error", [_pg_timeout(), _mysql_timeout()], ids=["postgres", "mysql"])
 def test_ask_refuses_and_audits_a_timed_out_query(error, customer_user, shop_data):
     from tests.testapp.models import Order
 
