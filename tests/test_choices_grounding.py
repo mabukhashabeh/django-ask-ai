@@ -76,9 +76,7 @@ def test_group_by_status_is_executed(superuser, shop_data):
 
 
 def test_listing_statuses_still_answers_from_choices(superuser, shop_data):
-    result = _ask(
-        "Order.objects.values('status').distinct()", superuser, "what statuses exist"
-    )
+    result = _ask("Order.objects.values('status').distinct()", superuser, "what statuses exist")
     assert not result.blocked, result.answer
     assert result.output_type == "schema_lookup"
     assert "Allowed values for status" in result.answer

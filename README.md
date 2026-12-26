@@ -69,6 +69,7 @@ No custom agent framework. After install + mixin:
 | Certified questions · metrics | Freeze weekly asks → **0-token** replay |
 | Knowledge providers | Local docs + optional MCP for structure/knowledge asks |
 | `ask_eval` / `ask_watch` | Regression suites + anomaly watch on metrics |
+| **`ask_leakcheck`** | Proves answers don't depend on rows the user can't see: deletes hidden rows in a rolled-back transaction, asks again, flags any change ([docs](docs/leakcheck.md)) |
 | Celery schedules | Optional recurring asks + webhooks |
 
 Optional (5 minutes): teach **your** words in `ask_context.py`. The engine stays domain-agnostic — shop, library, billing, HR all plug in the same way.
@@ -247,6 +248,7 @@ Playbook: [`docs/production.md`](docs/production.md).
 | Compatibility vs others | [`COMPAT.md`](COMPAT.md) |
 | Production | [`docs/production.md`](docs/production.md) |
 | Security | [`docs/security-model.md`](docs/security-model.md) |
+| Leak check | [`docs/leakcheck.md`](docs/leakcheck.md) |
 | Market | [`docs/market.md`](docs/market.md) |
 | Vision | [`docs/vision.md`](docs/vision.md) |
 | Site | https://mabukhashabeh.github.io/django-ask-ai/ |

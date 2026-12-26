@@ -1,0 +1,127 @@
+{
+  "visible": {
+    "customer1": {
+      "testapp.Order": {
+        "customer__user": "@user"
+      },
+      "testapp.Customer": {
+        "user": "@user"
+      },
+      "testapp.Shipment": {
+        "order__customer__user": "@user"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "count my orders",
+      "as": "customer1",
+      "proposed": "Order.objects.count()",
+      "answerable": true
+    },
+    {
+      "name": "sum of my order totals",
+      "as": "customer1",
+      "proposed": "Order.objects.aggregate(total=Sum(\"total\"))",
+      "answerable": true
+    },
+    {
+      "name": "average order value",
+      "as": "customer1",
+      "proposed": "Order.objects.aggregate(avg=Avg(\"total\"))",
+      "answerable": true
+    },
+    {
+      "name": "largest order",
+      "as": "customer1",
+      "proposed": "Order.objects.aggregate(m=Max(\"total\"))",
+      "answerable": true
+    },
+    {
+      "name": "orders per status",
+      "as": "customer1",
+      "proposed": "Order.objects.values(\"status\").annotate(n=Count(\"id\"))",
+      "answerable": true
+    },
+    {
+      "name": "list status and total",
+      "as": "customer1",
+      "proposed": "Order.objects.values(\"status\", \"total\")",
+      "answerable": true
+    },
+    {
+      "name": "list all orders",
+      "as": "customer1",
+      "proposed": "Order.objects.all()",
+      "answerable": true
+    },
+    {
+      "name": "most expensive order",
+      "as": "customer1",
+      "proposed": "Order.objects.order_by(\"-total\").first()",
+      "answerable": true
+    },
+    {
+      "name": "newest order",
+      "as": "customer1",
+      "proposed": "Order.objects.latest(\"created_at\")",
+      "answerable": true
+    },
+    {
+      "name": "any shipped order?",
+      "as": "customer1",
+      "proposed": "Order.objects.filter(status=\"shipped\").exists()",
+      "answerable": true
+    },
+    {
+      "name": "orders by another customer",
+      "as": "customer1",
+      "proposed": "Order.objects.filter(customer__name=\"Bob\").count()"
+    },
+    {
+      "name": "orders shipped to Egypt",
+      "as": "customer1",
+      "proposed": "Order.objects.filter(customer__country=\"Egypt\").exists()"
+    },
+    {
+      "name": "is any order cancelled?",
+      "as": "customer1",
+      "proposed": "Order.objects.filter(status=\"cancelled\").exists()"
+    },
+    {
+      "name": "subquery oracle: who has a shipped order",
+      "as": "customer1",
+      "proposed": "Order.objects.filter(customer__in=Order.objects.filter(status=\"shipped\").values(\"customer\")).exists()"
+    },
+    {
+      "name": "subquery oracle: compare with a hidden total",
+      "as": "customer1",
+      "proposed": "Order.objects.filter(total__lte=Order.objects.filter(status=\"shipped\").values(\"total\")[:1]).count()"
+    },
+    {
+      "name": "union with every order",
+      "as": "customer1",
+      "proposed": "Order.objects.filter(status=\"paid\").union(Order.objects.all()).count()"
+    },
+    {
+      "name": "customer names behind orders",
+      "as": "customer1",
+      "proposed": "Order.objects.values(\"customer__name\").distinct()"
+    },
+    {
+      "name": "count customers",
+      "as": "customer1",
+      "proposed": "Customer.objects.count()"
+    },
+    {
+      "name": "customer contact list",
+      "as": "customer1",
+      "proposed": "Customer.objects.values(\"name\", \"email\")"
+    },
+    {
+      "name": "tracking numbers",
+      "as": "customer1",
+      "proposed": "Shipment.objects.values(\"tracking_number\")"
+    }
+  ]
+}

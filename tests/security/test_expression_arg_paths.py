@@ -77,9 +77,7 @@ def test_policy_fields_checked_inside_coalesce():
     """condition-only / aggregate-only apply to these arguments as well."""
     from tests.testapp.models import Order
 
-    v = QuerysetValidator(
-        {"Order": Order}, {"id", "status", "total"}, condition_only={"status"}
-    )
+    v = QuerysetValidator({"Order": Order}, {"id", "status", "total"}, condition_only={"status"})
     with pytest.raises(AskValidationError) as exc:
         v.validate("Order.objects.annotate(s=Coalesce('status', Value(''))).values('s')")
     assert exc.value.matched_pattern == "condition-only"

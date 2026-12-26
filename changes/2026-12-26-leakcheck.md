@@ -1,0 +1,1 @@
+Added `manage.py ask_leakcheck` and `django_ask_ai.leakcheck.assert_no_leaks`: a noninterference test that asks as a user, deletes the rows that user may not see inside a rolled-back transaction, asks again, and reports any answer or refusal that changed, next to a read-only baseline.

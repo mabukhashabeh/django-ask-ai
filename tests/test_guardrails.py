@@ -44,7 +44,12 @@ class TestSerialization:
 
 class TestCostGate:
     def test_sqlite_has_no_gate(self, shop_data):
+        from django.db import connection
+
         from tests.testapp.models import Order
+
+        if connection.vendor != "sqlite":
+            pytest.skip("SQLite-only: other backends do estimate query cost")
 
         assert estimate_query_cost(Order.objects.all()) is None
         assert gate_cost(Order.objects.all()) is None

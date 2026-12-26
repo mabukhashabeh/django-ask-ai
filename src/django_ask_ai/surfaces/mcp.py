@@ -7,7 +7,8 @@ scope never come from tool arguments, exactly like the REST API.
 
 ``call_ask_tool`` is transport-agnostic and has no third-party dependency, so
 any MCP server or agent framework can wrap it. ``build_server`` wires it into
-the official ``mcp`` Python SDK (1.x ``FastMCP`` or 2.x ``MCPServer``) (``pip install "django-ask-ai[mcp]"``).
+the official ``mcp`` Python SDK (1.x ``FastMCP`` or 2.x ``MCPServer``)
+(``pip install "django-ask-ai[mcp]"``).
 """
 
 from __future__ import annotations

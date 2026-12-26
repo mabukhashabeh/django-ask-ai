@@ -86,9 +86,7 @@ class TestAskLogStoresIssuer:
     def test_same_subject_from_two_issuers_is_told_apart(self, support_user, shop_data):
         ask_with(token(claims={"iss": IDP_A}))
         ask_with(token(claims={"iss": IDP_B}))
-        pairs = list(
-            AskLog.objects.order_by("pk").values_list("token_subject", "token_issuer")
-        )
+        pairs = list(AskLog.objects.order_by("pk").values_list("token_subject", "token_issuer"))
         assert pairs == [("support1", IDP_A), ("support1", IDP_B)]
 
     def test_refused_call_stores_issuer(self):

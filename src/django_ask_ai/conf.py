@@ -354,7 +354,8 @@ class AskAISettings:
         key = 'ASK_AI["OBJECT_PERMISSIONS"]'
         if not isinstance(value, dict):
             raise AskConfigError(
-                f'{key} must be a dict like {{"models": ["app.Model"], "filter": "path.to.callable"}}.'
+                f"{key} must be a dict like "
+                '{"models": ["app.Model"], "filter": "path.to.callable"}.'
             )
         if not value:
             return

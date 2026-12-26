@@ -30,9 +30,7 @@ def grant_testapp_view_permissions(group):
     from django.contrib.auth.models import Permission
 
     group.permissions.add(
-        *Permission.objects.filter(
-            content_type__app_label="testapp", codename__startswith="view_"
-        )
+        *Permission.objects.filter(content_type__app_label="testapp", codename__startswith="view_")
     )
 
 

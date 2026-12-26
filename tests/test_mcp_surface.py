@@ -94,7 +94,6 @@ class TestBuildServer:
         with pytest.raises(ImportError, match=r"django-ask-ai\[mcp\]"):
             mcp.build_server(support_user)
 
-
     @pytest.mark.django_db(transaction=True)
     def test_sdk_server_lists_and_calls_the_tool(self, support_user, shop_data):
         pytest.importorskip("mcp")
