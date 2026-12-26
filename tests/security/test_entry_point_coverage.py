@@ -57,6 +57,8 @@ ENTRY_POINTS = {
     ("surfaces/admin.py", "AskAdminMixin._ask_view"): USER,
     ("surfaces/admin.py", "AskAdminMixin._explain_view"): USER,
     ("surfaces/mcp.py", "call_ask_tool"): USER,
+    # asks as each suite user, so it measures what that user would see
+    ("leakcheck.py", "_ask"): USER,
     ("management/commands/ask_ai.py", "Command._ask"): OPERATOR,
     ("management/commands/ask_eval.py", "Command._run_suite"): OPERATOR,
     ("surfaces/schedules.py", "run_scheduled_ask"): OPERATOR,
